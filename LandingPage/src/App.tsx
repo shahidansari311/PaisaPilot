@@ -1,11 +1,30 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Menu, X, Sun, Moon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Phone, HomeScreen, TripScreen, screens } from './AppScreens'
+import PrivacyPolicy from './PrivacyPolicy'
 import {
   Download, WifiOff, MessageSquareText, Users, Home, HandCoins, FileDown,
   CalendarDays, ShieldCheck, Zap, Star, ArrowUpRight, Plus, Minus, Check, Smartphone,
-  Mail, Globe
+  Mail, Globe, PhoneCall
 } from 'lucide-react'
+
+function isPrivacyRoute(path: string, hash: string): boolean {
+  if (typeof window === 'undefined') return false
+  const p = decodeURIComponent(path || '').toLowerCase().replace(/\/+$/, '')
+  const h = decodeURIComponent(hash || '').toLowerCase()
+  return (
+    p === '/privacy-policy' ||
+    p === '/privacy' ||
+    p === '/privacy policy' ||
+    p.endsWith('/privacy-policy') ||
+    p.endsWith('/privacy') ||
+    p.endsWith('/privacy-policy.html') ||
+    p.endsWith('/privacy.html') ||
+    h === '#/privacy-policy' ||
+    h === '#/privacy' ||
+    h === '#privacy-policy'
+  )
+}
 
 function Github({ className = '' }: { className?: string }) {
   return <svg className={className} viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.7 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5Z"/></svg>
@@ -74,6 +93,35 @@ export default function App() {
   const [shot, setShot] = useState(0)
   const [light, setLight] = useState(() =>
     typeof window !== 'undefined' && (localStorage.getItem('pp-theme') ?? 'light') === 'light')
+  const [currentPath, setCurrentPath] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  )
+  const [currentHash, setCurrentHash] = useState(() =>
+    typeof window !== 'undefined' ? window.location.hash : ''
+  )
+
+  const navigateTo = (path: string) => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', path)
+      setCurrentPath(path)
+      setCurrentHash(window.location.hash)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
+  useEffect(() => {
+    const onLocationChange = () => {
+      setCurrentPath(window.location.pathname)
+      setCurrentHash(window.location.hash)
+    }
+    window.addEventListener('popstate', onLocationChange)
+    window.addEventListener('hashchange', onLocationChange)
+    return () => {
+      window.removeEventListener('popstate', onLocationChange)
+      window.removeEventListener('hashchange', onLocationChange)
+    }
+  }, [])
+
   const rail = useRef<HTMLDivElement>(null)
   const go = (i: number) => {
     const el = rail.current?.children[i] as HTMLElement | undefined
@@ -110,6 +158,17 @@ export default function App() {
     document.documentElement.classList.toggle('light', light)
     localStorage.setItem('pp-theme', light ? 'light' : 'dark')
   }, [light])
+
+  if (isPrivacyRoute(currentPath, currentHash)) {
+    return (
+      <PrivacyPolicy
+        light={light}
+        onToggleTheme={() => setLight(!light)}
+        onNavigateHome={() => navigateTo('/')}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen overflow-x-hidden bg-night font-sans text-ink antialiased selection:bg-mint/30">
       {/* Nav */}
@@ -119,8 +178,20 @@ export default function App() {
             <img src="/icon.png" alt="PaisaPilot" className="h-9 w-9 rounded-xl" />
             <span className="font-display text-lg font-bold">Paisa<span className="text-mint">Pilot</span></span>
           </a>
-          <div className="hidden gap-8 text-sm text-fog md:flex">
-            {['Features', 'Screens', 'Install', 'FAQ'].map((l) => <a key={l} href={`#${l.toLowerCase()}`} className="transition hover:text-ink">{l}</a>)}
+          <div className="hidden items-center gap-8 text-sm text-fog md:flex">
+            {['Features', 'Screens', 'Install', 'FAQ'].map((l) => (
+              <a key={l} href={`#${l.toLowerCase()}`} className="transition hover:text-ink">{l}</a>
+            ))}
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault()
+                navigateTo('/privacy-policy')
+              }}
+              className="text-mint font-semibold transition hover:text-mint/80"
+            >
+              Privacy Policy
+            </a>
           </div>
           <div className="flex items-center gap-2">
             <a href={REPO} {...ext} className="hidden items-center gap-2 rounded-xl border border-line px-3.5 py-2.5 text-sm font-semibold transition hover:border-mint/50 sm:flex"><Github className="h-4 w-4" />Star</a>
@@ -138,6 +209,17 @@ export default function App() {
             {['Features', 'Screens', 'Install', 'FAQ'].map((l) => (
               <a key={l} href={`#${l.toLowerCase()}`} onClick={() => setMenu(false)} className="block border-b border-line py-4 font-display text-lg font-semibold">{l}</a>
             ))}
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault()
+                setMenu(false)
+                navigateTo('/privacy-policy')
+              }}
+              className="block border-b border-line py-4 font-display text-lg font-semibold text-mint"
+            >
+              Privacy Policy
+            </a>
             <div className="mt-5 flex flex-col gap-3"><DownloadBtn /><a href={REPO} {...ext} className="flex items-center justify-center gap-2 rounded-2xl border border-line py-3.5 font-semibold"><Github className="h-5 w-5" />Star on GitHub</a></div>
           </div>
         )}
@@ -279,6 +361,19 @@ export default function App() {
             <ShieldCheck className="h-10 w-10 text-mint" />
             <h2 className="mt-6 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">Your money data<br />stays on your phone.</h2>
             <p className="mt-4 text-fog">PaisaPilot is local-first by design. Nothing personal touches a server unless you choose to share it.</p>
+            <div className="mt-8 flex flex-wrap items-center gap-4">
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  e.preventDefault()
+                  navigateTo('/privacy-policy')
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-mint to-emerald px-5 py-3 text-xs font-bold text-white shadow-lg shadow-mint/20 transition hover:opacity-95 sm:text-sm"
+              >
+                Read Full Privacy Policy <ArrowUpRight className="h-4 w-4" />
+              </a>
+              <span className="text-xs text-fog">Google Play compliant policy</span>
+            </div>
           </div>
           <div className="grid gap-px bg-line md:border-l md:border-line">
             {[['On device only', 'Budgets, transactions, reminders', 'text-success'], ['Synced when shared', 'Shared Rooms & Live Split Groups', 'text-violet'], ['Never collected', 'Contacts, location, mic, camera', 'text-gold']].map(([a, b, c]) => (
@@ -369,19 +464,45 @@ export default function App() {
         </div>
       </section>
 
-      <footer className="border-t border-line/60">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-6 py-10 text-sm text-fog md:flex-row">
-          <div className="flex flex-col items-center gap-2 md:items-start">
-            <span className="flex items-center gap-2 font-display text-base font-bold text-ink"><img src="/icon.png" alt="" className="h-6 w-6 rounded-md" /> PaisaPilot</span>
-            <span>© 2026 Shahid Ansari · Open source</span>
+      <footer className="border-t border-line/60 bg-navy/40">
+        <div className="mx-auto flex max-w-6xl flex-col justify-between gap-8 px-6 py-12 text-sm text-fog md:flex-row md:items-center">
+          <div className="flex flex-col items-center gap-3 md:items-start">
+            <span className="flex items-center gap-2 font-display text-base font-bold text-ink">
+              <img src="/icon.png" alt="PaisaPilot" className="h-6 w-6 rounded-md" /> PaisaPilot
+            </span>
+            <span>© 2026 Shahid Ansari · Free & Open Source Personal Finance</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span>Developer: <strong className="text-ink">Shahid Ansari</strong></span>
+              <span>•</span>
+              <a href="tel:8858369783" className="text-ink hover:text-mint transition">Mobile: +91 8858369783</a>
+              <span>•</span>
+              <a href="mailto:shahidansari945256@gmail.com" className="text-ink hover:text-mint transition">shahidansari945256@gmail.com</a>
+            </div>
           </div>
+
           <div className="flex flex-col items-center gap-4 md:items-end">
-            <span className="font-semibold text-ink">Connect with the Developer</span>
+            <div className="flex flex-wrap items-center justify-center gap-6 text-sm">
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  e.preventDefault()
+                  navigateTo('/privacy-policy')
+                }}
+                className="font-semibold text-mint transition hover:underline"
+              >
+                Privacy Policy
+              </a>
+              <a href="#features" className="transition hover:text-ink">Features</a>
+              <a href="#install" className="transition hover:text-ink">Install</a>
+              <a href="#faq" className="transition hover:text-ink">FAQ</a>
+            </div>
+
             <div className="flex items-center gap-5">
-              <a href="mailto:shahidansari945256@gmail.com" className="transition hover:-translate-y-0.5 hover:text-ink"><Mail className="h-5 w-5" /></a>
-              <a href="https://www.linkedin.com/in/shahidansari-/" {...ext} className="transition hover:-translate-y-0.5 hover:text-[#0077b5]"><Linkedin className="h-5 w-5" /></a>
-              <a href="https://github.com/shahidansari311" {...ext} className="transition hover:-translate-y-0.5 hover:text-ink"><Github className="h-5 w-5" /></a>
-              <a href="https://twitter.com/Shahid_310_" {...ext} className="transition hover:-translate-y-0.5 hover:text-[#1DA1F2]"><Twitter className="h-5 w-5" /></a>
+              <a href="tel:8858369783" title="Call/Mobile" className="transition hover:-translate-y-0.5 hover:text-ink"><PhoneCall className="h-5 w-5" /></a>
+              <a href="mailto:shahidansari945256@gmail.com" title="Email" className="transition hover:-translate-y-0.5 hover:text-ink"><Mail className="h-5 w-5" /></a>
+              <a href="https://www.linkedin.com/in/shahidansari-/" {...ext} title="LinkedIn" className="transition hover:-translate-y-0.5 hover:text-[#0077b5]"><Linkedin className="h-5 w-5" /></a>
+              <a href="https://github.com/shahidansari311" {...ext} title="GitHub" className="transition hover:-translate-y-0.5 hover:text-ink"><Github className="h-5 w-5" /></a>
+              <a href="https://twitter.com/Shahid_310_" {...ext} title="Twitter" className="transition hover:-translate-y-0.5 hover:text-[#1DA1F2]"><Twitter className="h-5 w-5" /></a>
               <a href="https://shahidansari.vercel.app/" {...ext} title="Portfolio" className="transition hover:-translate-y-0.5 hover:text-mint"><Globe className="h-5 w-5" /></a>
               <a href="https://leetcode.com/shahid310" {...ext} title="LeetCode" className="font-display text-sm font-bold transition hover:-translate-y-0.5 hover:text-[#FFA116]">LC</a>
             </div>
