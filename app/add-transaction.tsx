@@ -8,11 +8,12 @@ import { z } from 'zod';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Check, Calendar, Plus, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Category, Transaction } from '../types/database';
+import { Account, Category, Transaction } from '../types/database';
+import { useAppTheme } from '../store/useThemeStore';
 import { Colors, Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
 import { guessCategoryId } from '../utils/autoCategorize';
-import { getLocalDateString } from '../utils/dateUtils';
+import { getLocalDateString, toLocalDateTimeString } from '../utils/dateUtils';
 import { Keyboard } from 'react-native';
 
 const transactionSchema = z.object({
@@ -29,11 +30,12 @@ type TransactionForm = z.infer<typeof transactionSchema>;
 const todayStr = () => getLocalDateString();
 
 export default function AddTransaction() {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
-  const params = useLocalSearchParams<{ id?: string; prefillDate?: string; prefillType?: string }>();
+  const params = useLocalSearchParams<{ id?: string; prefillDate?: string; prefillType?: string; prefillAmount?: string; prefillNote?: string }>();
   const [categories, setCategories] = useState<Category[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState('default-wallet');
   const [isEditing, setIsEditing] = useState(false);
   
   const [showCatModal, setShowCatModal] = useState(false);
@@ -51,7 +53,12 @@ export default function AddTransaction() {
 
   const { control, handleSubmit, watch, setValue, formState: { errors } } = useForm<TransactionForm>({
     resolver: zodResolver(transactionSchema) as any,
-    defaultValues: { type: defaultType, amount: 0, date: params.prefillDate || todayStr() }
+    defaultValues: {
+      type: defaultType,
+      amount: params.prefillAmount ? Number(params.prefillAmount) || 0 : 0,
+      note: params.prefillNote || '',
+      date: params.prefillDate || todayStr(),
+    }
   });
 
   const selectedType = watch('type');
@@ -60,10 +67,14 @@ export default function AddTransaction() {
 
   useEffect(() => { loadOptions(); }, []);
   useEffect(() => { if (params.prefillDate) setValue('date', params.prefillDate); }, [params.prefillDate]);
+  useEffect(() => { if (params.prefillAmount) setValue('amount', Number(params.prefillAmount) || 0); }, [params.prefillAmount]);
+  useEffect(() => { if (params.prefillNote) setValue('note', params.prefillNote); }, [params.prefillNote]);
 
   const loadOptions = async () => {
     try {
       setCategories(await db.getAllAsync<Category>('SELECT * FROM categories'));
+      const accs = await db.getAllAsync<Account>('SELECT * FROM accounts ORDER BY createdAt ASC');
+      setAccounts(accs);
       if (params.id) {
         const tx = await db.getFirstAsync<Transaction>('SELECT * FROM transactions WHERE id = ?', [params.id]);
         if (tx) {
@@ -73,6 +84,7 @@ export default function AddTransaction() {
           setValue('note', tx.note || '');
           setValue('categoryId', tx.categoryId || undefined);
           setValue('date', tx.date.split('T')[0]);
+          if (tx.accountId) setSelectedAccountId(tx.accountId);
         }
       }
     } catch (e) { console.error(e); }
@@ -106,10 +118,8 @@ export default function AddTransaction() {
     if (!parsedDate) { Alert.alert('Oops!', 'Please enter a valid date like 2026-12-31.'); return; }
     if (parsedDate > new Date()) { Alert.alert('Hold on!', 'You cannot add a transaction for a future date.'); return; }
     try {
-      // Fix timezone bug: store literal local time string so SQLite sees the exact YYYY-MM-DD
       const now = new Date();
-      const timeStr = now.toTimeString().split(' ')[0]; // HH:MM:SS
-      const finalDateString = `${data.date}T${timeStr}`; 
+      const finalDateString = toLocalDateTimeString(data.date, now);
 
       let finalCategoryId = data.categoryId;
       if (!finalCategoryId) {
@@ -118,14 +128,14 @@ export default function AddTransaction() {
 
       if (isEditing && params.id) {
         await db.runAsync(
-          `UPDATE transactions SET categoryId = ?, amount = ?, type = ?, date = ?, note = ? WHERE id = ?`,
-          [finalCategoryId, data.amount, data.type, finalDateString, data.note || '', params.id]
+          `UPDATE transactions SET accountId = ?, categoryId = ?, amount = ?, type = ?, date = ?, note = ? WHERE id = ?`,
+          [selectedAccountId, finalCategoryId, data.amount, data.type, finalDateString, data.note || '', params.id]
         );
       } else {
         const id = 'tx-' + Date.now();
         await db.runAsync(
           `INSERT INTO transactions (id, accountId, categoryId, amount, type, date, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, 'default-wallet', finalCategoryId, data.amount, data.type, finalDateString, data.note || '', now.toISOString()]
+          [id, selectedAccountId, finalCategoryId, data.amount, data.type, finalDateString, data.note || '', now.toISOString()]
         );
       }
       router.back();
@@ -235,6 +245,24 @@ export default function AddTransaction() {
             ))}
           </View>
         </View>
+
+        {/* Account / Wallet Selector */}
+        {accounts.length > 1 && (
+          <View style={{ marginHorizontal: 20, marginBottom: 20 }}>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 , fontFamily: 'FjallaOne_400Regular'}}>Account</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {accounts.map(acc => {
+                const sel = selectedAccountId === acc.id;
+                return (
+                  <TouchableOpacity key={acc.id} onPress={() => setSelectedAccountId(acc.id)}
+                    style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, borderWidth: 1.5, marginRight: 8, backgroundColor: sel ? theme.primary : theme.card, borderColor: sel ? theme.primary : theme.border }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: sel ? '#fff' : theme.ink, fontFamily: 'Inter_600SemiBold' }}>{acc.name}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Category */}
         <View style={{ marginHorizontal: 20, marginBottom: 32 }}>

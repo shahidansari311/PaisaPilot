@@ -8,6 +8,30 @@ export const getLocalDateString = (d: Date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
 
+export const formatLocalTimestamp = (d: Date = new Date()) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hours = String(d.getHours()).padStart(2, '0');
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  const secs = String(d.getSeconds()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${mins}:${secs}`;
+};
+
+export const toLocalDateTimeString = (dateYmd: string, refDate: Date = new Date()) => {
+  const hours = String(refDate.getHours()).padStart(2, '0');
+  const mins = String(refDate.getMinutes()).padStart(2, '0');
+  const secs = String(refDate.getSeconds()).padStart(2, '0');
+  return `${dateYmd}T${hours}:${mins}:${secs}`;
+};
+
+export const isValidYmdDate = (dateStr: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+};
+
 export function getMonthRange(referenceDate: Date, startDay: number): { start: string, end: string } {
   const currentYear = referenceDate.getFullYear();
   const currentMonth = referenceDate.getMonth();

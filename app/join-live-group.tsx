@@ -1,8 +1,8 @@
 import { View, Text, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useState } from 'react';
-import { router } from 'expo-router';
-import { useThemeStore } from '../store/useThemeStore';
+import { useState, useEffect } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useAppTheme } from '../store/useThemeStore';
 import { ArrowLeft, Users, Check, Hash } from 'lucide-react-native';
 import { supabase } from '../config/supabaseConfig';
 import { useLiveSplitStore } from '../store/useLiveSplitStore';
@@ -10,18 +10,30 @@ import { Colors, Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export default function JoinLiveGroup() {
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const { addGroup } = useLiveSplitStore();
+  const params = useLocalSearchParams<{ code?: string }>();
   
-  const [mode, setMode] = useState<'create'|'join'>('create');
+  const [mode, setMode] = useState<'create'|'join'>(params.code ? 'join' : 'create');
   const [groupName, setGroupName] = useState('');
   const [myName, setMyName] = useState('');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState((params.code || '').toUpperCase().slice(0, 6));
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    if (params.code) {
+      setMode('join');
+      setJoinCode(params.code.toUpperCase().slice(0, 6));
+    }
+  }, [params.code]);
+
   const generateCode = () => {
-    return Math.random().toString(36).substring(2, 8).toUpperCase();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return code;
   };
 
   const handleCreate = async () => {
@@ -31,7 +43,12 @@ export default function JoinLiveGroup() {
     }
     setLoading(true);
     try {
-      const code = generateCode();
+      let code = generateCode();
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: existing } = await supabase.from('live_split_groups').select('id').eq('id', code).maybeSingle();
+        if (!existing) break;
+        code = generateCode();
+      }
       // Insert Group
       const { error: groupErr } = await supabase.from('live_split_groups').insert({
         id: code,

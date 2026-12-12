@@ -1,7 +1,7 @@
 import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, Linking, KeyboardAvoidingView, Platform } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Plus, X, Check, Edit2, Trash2, ArrowUpRight, ArrowDownLeft, CheckCircle, Circle, MessageCircle , Receipt} from 'lucide-react-native';
@@ -12,8 +12,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 export default function RoommateLedgerDetail() {
   const { id } = useLocalSearchParams();
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
 
   const [ledger, setLedger] = useState<LedgerType | null>(null);
@@ -32,14 +31,13 @@ export default function RoommateLedgerDetail() {
 
   const loadData = async () => {
     try {
-      const l = await db.getFirstAsync<LedgerType>('SELECT * FROM roommate_ledgers WHERE id = ?', [id as string]);
-      if (l) setLedger(l);
-
-      const e = await db.getAllAsync<RoommateEntry>(
-        'SELECT * FROM roommate_entries WHERE ledgerId = ? ORDER BY date DESC, createdAt DESC',
-        [id as string]
-      );
-      setEntries(e);
+      const [l, e] = await Promise.all([
+        db.getFirstAsync<LedgerType>('SELECT * FROM roommate_ledgers WHERE id = ?', [id as string]),
+        db.getAllAsync<RoommateEntry>(
+          'SELECT * FROM roommate_entries WHERE ledgerId = ? ORDER BY date DESC, createdAt DESC',
+          [id as string]
+        ),
+      ]);
 
       // Calculate net balance (only pending entries)
       let net = 0;
@@ -51,6 +49,9 @@ export default function RoommateLedgerDetail() {
           net -= entry.amount; // I owe roommate
         }
       }
+
+      if (l) setLedger(l);
+      setEntries(e);
       setNetBalance(net);
     } catch (e) { console.error(e); }
   };
@@ -191,10 +192,10 @@ export default function RoommateLedgerDetail() {
 
         {/* Net Balance Hero Card */}
         <View style={{
-          backgroundColor: netBalance === 0 ? (isDark ? 'rgba(16,185,129,0.08)' : '#ECFDF5') : netBalance > 0 ? (isDark ? 'rgba(16,185,129,0.08)' : '#ECFDF5') : (isDark ? 'rgba(244,63,94,0.08)' : '#FFF1F2'),
+          backgroundColor: netBalance >= 0 ? theme.success + '14' : theme.danger + '14',
           borderRadius: 20, padding: 20, marginBottom: 20,
           borderWidth: 1.5,
-          borderColor: netBalance === 0 ? theme.success + '30' : netBalance > 0 ? theme.success + '30' : theme.danger + '30',
+          borderColor: netBalance >= 0 ? theme.success + '35' : theme.danger + '35',
         }}>
           <Text style={{ fontSize: 12, fontWeight: '800', color: theme.muted, textTransform: 'uppercase', letterSpacing: 1.5, marginBottom: 8 , fontFamily: 'FjallaOne_400Regular'}}>
             Net Balance

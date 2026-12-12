@@ -1,28 +1,35 @@
 import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, ActivityIndicator, KeyboardAvoidingView, Platform, RefreshControl } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSharedRoomStore } from '../store/useSharedRoomStore';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Plus, X, Check, Trash2, ArrowUpRight, ArrowDownLeft, CheckCircle, Circle, Copy, Users, Cloud, LogOut, Receipt, WifiOff, Wifi } from 'lucide-react-native';
+import { useOfflineQueueStore } from '../store/useOfflineQueueStore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Plus, X, Check, Trash2, ArrowUpRight, ArrowDownLeft, CheckCircle, Circle, Copy, Users, Cloud, LogOut, Receipt, WifiOff, Wifi, RefreshCw, MessageCircle } from 'lucide-react-native';
 import { SharedRoomEntry, SharedRoomMember } from '../types/database';
 import { supabase } from '../config/supabaseConfig';
 import { Colors, Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Linking from 'expo-linking';
 import { isInternetReachable } from '../utils/network';
+import { calculateSharedRoomBalances } from '../utils/splitCalculator';
 
 export default function SharedRoom() {
   const { code } = useLocalSearchParams();
   const roomCode = (code as string) || '';
-  const { isDark } = useThemeStore();
-  const { getRoomByCode, removeRoom, getCachedRoom, setCachedRoom, loadCache } = useSharedRoomStore();
+  const { theme } = useAppTheme();
+  const { getRoomByCode, removeRoom, getCachedRoom, setCachedRoom, loadCache, loadRooms, loaded: roomsLoaded } = useSharedRoomStore();
+  const { queue, loadQueue, enqueue, flushSharedRoom } = useOfflineQueueStore();
   const localRoom = getRoomByCode(roomCode);
+  const pendingOfflineCount = queue.filter((m) => m.scope === 'shared_room' && m.roomCode === roomCode).length;
 
   const [roomName, setRoomName] = useState(localRoom?.roomName || 'Shared Room');
   const [members, setMembers] = useState<Record<string, SharedRoomMember>>({});
   const [entries, setEntries] = useState<SharedRoomEntry[]>([]);
-  const [netBalances, setNetBalances] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [hasLoadedData, setHasLoadedData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
@@ -33,60 +40,196 @@ export default function SharedRoom() {
   const [formDesc, setFormDesc] = useState('');
   const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0]);
   const [refreshing, setRefreshing] = useState(false);
-  const theme = isDark ? Colors.dark : Colors.light;
 
   const myMemberId = localRoom?.myMemberId || '';
   const myName = localRoom?.myName || 'Me';
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const isMountedRef = useRef(true);
+  const fetchSeqRef = useRef(0);
+  const hasLoadedDataRef = useRef(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!roomsLoaded) {
+      loadRooms();
+    }
+    loadQueue();
+  }, [roomsLoaded, loadRooms, loadQueue]);
+
+  // ── Shared data fetcher ──
+  const fetchRoomData = useCallback(async () => {
+    if (!roomCode) return false;
+    const seq = ++fetchSeqRef.current;
+    if (isMountedRef.current) {
+      setSyncing(true);
+      setLoadError(null);
+    }
+
+    try {
+      await flushSharedRoom(roomCode);
+      const [roomRes, membersRes, entriesRes] = await Promise.all([
+        supabase.from('shared_rooms').select('room_name').eq('code', roomCode).single(),
+        supabase.from('room_members').select('*').eq('room_code', roomCode),
+        supabase
+          .from('room_entries')
+          .select('*')
+          .eq('room_code', roomCode)
+          .order('date', { ascending: false })
+          .order('created_at', { ascending: false }),
+      ]);
+
+      // Ignore stale responses from earlier slow requests
+      if (!isMountedRef.current || seq !== fetchSeqRef.current) return false;
+
+      if (membersRes.error || entriesRes.error || !membersRes.data || !entriesRes.data) {
+        throw membersRes.error || entriesRes.error || new Error('Incomplete room data received');
+      }
+
+      const fetchedRoomName = roomRes.data?.room_name || localRoom?.roomName || 'Shared Room';
+      if (roomRes.data?.room_name) setRoomName(fetchedRoomName);
+
+      const memObj: Record<string, SharedRoomMember> = {};
+      membersRes.data.forEach((m) => {
+        memObj[m.id] = { name: m.name, joinedAt: m.joined_at };
+      });
+
+      const mappedEntries: SharedRoomEntry[] = entriesRes.data.map((e) => ({
+        id: e.id,
+        paidByMemberId: e.paid_by_member_id,
+        paidByName: e.paid_by_name,
+        amount: Number(e.amount),
+        description: e.description,
+        date: e.date,
+        isPaid: e.is_paid,
+        createdAt: e.created_at,
+      }));
+
+      const now = new Date().toISOString();
+      setMembers(memObj);
+      setEntries(mappedEntries);
+      setLastSynced(now);
+      setIsOnline(true);
+      hasLoadedDataRef.current = true;
+      setHasLoadedData(true);
+      setLoadError(null);
+
+      // Only persist to cache after both members and entries succeeded
+      await setCachedRoom(roomCode, {
+        roomName: fetchedRoomName,
+        members: memObj,
+        entries: mappedEntries,
+        lastSynced: now,
+      });
+
+      return true;
+    } catch (err) {
+      console.warn('Supabase Load Error:', err);
+      if (isMountedRef.current && seq === fetchSeqRef.current) {
+        const online = await isInternetReachable();
+        if (isMountedRef.current) {
+          setIsOnline(online);
+          setLoadError(online ? 'Database is taking too long or failed to respond.' : 'You appear to be offline.');
+        }
+      }
+      return false;
+    } finally {
+      if (isMountedRef.current && seq === fetchSeqRef.current) {
+        setSyncing(false);
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [roomCode, localRoom?.roomName, setCachedRoom]);
+
+  const subscribeRealtime = useCallback(() => {
+    if (!roomCode || channelRef.current) return; // Already subscribed
+    const channel = supabase.channel(`room_${roomCode}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_code=eq.${roomCode}` }, () => {
+        fetchRoomData();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_entries', filter: `room_code=eq.${roomCode}` }, () => {
+        fetchRoomData();
+      })
+      .subscribe();
+    channelRef.current = channel;
+  }, [roomCode, fetchRoomData]);
 
   // ── Check network and load cache on mount ──
   useEffect(() => {
     if (!roomCode) return;
+    let cancelled = false;
 
     const init = async () => {
       // Load cache first for instant offline display
       await loadCache();
+      if (cancelled) return;
+
       const cached = getCachedRoom(roomCode);
-      if (cached) {
+      const hasValidCache = Boolean(
+        cached &&
+        cached.members &&
+        cached.entries &&
+        // Guard against an earlier broken cache that had entries without members
+        (cached.entries.length === 0 || Object.keys(cached.members).length > 0)
+      );
+
+      if (hasValidCache && cached) {
         setRoomName(cached.roomName || localRoom?.roomName || 'Shared Room');
-        setMembers(cached.members || {});
-        setEntries(cached.entries || []);
+        setMembers(cached.members);
+        setEntries(cached.entries);
         setLastSynced(cached.lastSynced || null);
-        setLoading(false); // Show cached immediately
+        hasLoadedDataRef.current = true;
+        setHasLoadedData(true);
+        setLoading(false); // Show cached immediately while syncing in background
       }
 
-      // Check connectivity
-      const online = await isInternetReachable();
-      setIsOnline(online);
+      // Always attempt fetching from Supabase directly so a slow/blocked dns.google check
+      // doesn't skip loading room data when Supabase is actually reachable.
+      const fetched = await fetchRoomData();
+      if (cancelled) return;
 
-      if (online) {
-        await fetchRoomData();
+      if (fetched) {
         subscribeRealtime();
       } else {
-        setLoading(false);
+        const online = await isInternetReachable();
+        if (!cancelled) {
+          setIsOnline(online);
+          if (online) {
+            subscribeRealtime();
+          }
+          setLoading(false);
+        }
       }
     };
 
     init();
 
     return () => {
+      cancelled = true;
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current);
         channelRef.current = null;
       }
     };
-  }, [roomCode]);
+  }, [roomCode, loadCache, getCachedRoom, localRoom?.roomName, fetchRoomData, subscribeRealtime]);
 
   // ── Poll network state every 5s to auto-reconnect ──
   useEffect(() => {
     const interval = setInterval(async () => {
       const online = await isInternetReachable();
-      if (online && !isOnline) {
-        // Just came back online — sync
+      if (!isMountedRef.current) return;
+      if (online && (!isOnline || !hasLoadedDataRef.current)) {
+        // Just came back online or still missing initial data — sync
         setIsOnline(true);
-        await fetchRoomData();
-        subscribeRealtime();
+        const ok = await fetchRoomData();
+        if (ok) subscribeRealtime();
       } else if (!online && isOnline) {
         setIsOnline(false);
         if (channelRef.current) {
@@ -96,98 +239,33 @@ export default function SharedRoom() {
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [isOnline]);
-
-  const subscribeRealtime = () => {
-    if (channelRef.current) return; // Already subscribed
-    const channel = supabase.channel(`room_${roomCode}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_code=eq.${roomCode}` }, () => fetchRoomData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_entries', filter: `room_code=eq.${roomCode}` }, () => fetchRoomData())
-      .subscribe();
-    channelRef.current = channel;
-  };
-
-  // ── Shared data fetcher ──
-  const fetchRoomData = async () => {
-    try {
-      const { data: roomData } = await supabase.from('shared_rooms').select('room_name').eq('code', roomCode).single();
-      const fetchedRoomName = roomData?.room_name || localRoom?.roomName || 'Shared Room';
-      if (roomData) setRoomName(fetchedRoomName);
-
-      const { data: membersData } = await supabase.from('room_members').select('*').eq('room_code', roomCode);
-      const memObj: Record<string, SharedRoomMember> = {};
-      if (membersData) {
-        membersData.forEach(m => memObj[m.id] = { name: m.name, joinedAt: m.joined_at });
-        setMembers(memObj);
-      }
-
-      const { data: entriesData } = await supabase.from('room_entries').select('*').eq('room_code', roomCode).order('date', { ascending: false }).order('created_at', { ascending: false });
-      const mappedEntries: SharedRoomEntry[] = [];
-      if (entriesData) {
-        entriesData.forEach(e => mappedEntries.push({
-          id: e.id, paidByMemberId: e.paid_by_member_id, paidByName: e.paid_by_name,
-          amount: Number(e.amount), description: e.description, date: e.date, isPaid: e.is_paid, createdAt: e.created_at
-        }));
-        setEntries(mappedEntries);
-      }
-
-      // Update cache
-      const now = new Date().toISOString();
-      setLastSynced(now);
-      await setCachedRoom(roomCode, {
-        roomName: fetchedRoomName,
-        members: memObj,
-        entries: mappedEntries,
-        lastSynced: now,
-      });
-    } catch (err) {
-      console.warn('Supabase Load Error:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+  }, [isOnline, fetchRoomData, subscribeRealtime]);
 
   const onRefresh = async () => {
-    const online = await isInternetReachable();
-    setIsOnline(online);
-    if (!online) {
-      setRefreshing(false);
-      Alert.alert('Offline', 'Cannot refresh — no internet connection. Showing cached data.');
-      return;
-    }
     setRefreshing(true);
-    fetchRoomData().catch(() => {}).finally(() => setRefreshing(false));
-  };
-
-  // ── Calculate net balances ──
-  useEffect(() => {
-    const bals: Record<string, number> = {};
-    const pending = entries.filter(e => !e.isPaid);
-    const memberIds = Object.keys(members);
-
-    for (const e of pending) {
-      if (!bals[e.paidByMemberId]) bals[e.paidByMemberId] = 0;
-      bals[e.paidByMemberId] += e.amount;
-      for (const mid of memberIds) {
-        if (mid !== e.paidByMemberId) {
-          if (!bals[mid]) bals[mid] = 0;
-          bals[mid] -= e.amount;
-        }
+    const ok = await fetchRoomData();
+    if (ok) {
+      subscribeRealtime();
+    } else {
+      const online = await isInternetReachable();
+      setIsOnline(online);
+      if (!online) {
+        Alert.alert('Offline', 'Cannot refresh — no internet connection. Showing cached data.');
       }
     }
-    setNetBalances(bals);
-  }, [entries, members]);
+    setRefreshing(false);
+  };
+
+  // ── Calculate net balances synchronously so UI never flashes "All Settled!" ──
+  const netBalances = useMemo(
+    () => calculateSharedRoomBalances(entries, Object.keys(members)),
+    [entries, members]
+  );
 
   const myBalance = netBalances[myMemberId] || 0;
 
-  // ── Entry CRUD ──
-  const openAddModal = async () => {
-    const online = await isInternetReachable();
-    if (!online) {
-      Alert.alert('You\'re Offline', 'Connect to the internet to add entries.');
-      return;
-    }
+  // ── Entry CRUD (online + offline queue fallback) ──
+  const openAddModal = () => {
     setEditingId(null);
     setFormAmount('');
     setFormDesc('');
@@ -204,19 +282,58 @@ export default function SharedRoom() {
   };
 
   const saveEntry = async () => {
-    const online = await isInternetReachable();
-    if (!online) {
-      Alert.alert('You\'re Offline', 'Connect to the internet to save entries.');
-      return;
-    }
-
     const amt = parseFloat(formAmount);
     if (!amt || amt <= 0) { Alert.alert('Error', 'Enter a valid amount'); return; }
     if (!formDesc.trim()) { Alert.alert('Error', 'Description is required'); return; }
 
+    const online = await isInternetReachable();
+    if (!online && !editingId) {
+      const now = new Date().toISOString();
+      const tempEntry: SharedRoomEntry = {
+        id: `offline-${Date.now()}`,
+        paidByMemberId: myMemberId,
+        paidByName: myName,
+        amount: amt,
+        description: formDesc.trim(),
+        date: formDate,
+        isPaid: false,
+        createdAt: now,
+      };
+      const nextEntries = [tempEntry, ...entries];
+      setEntries(nextEntries);
+      await setCachedRoom(roomCode, {
+        roomName,
+        members,
+        entries: nextEntries,
+        lastSynced: lastSynced || now,
+      });
+      await enqueue({
+        id: `q-${Date.now()}`,
+        scope: 'shared_room',
+        roomCode,
+        action: 'insert',
+        payload: {
+          paidByMemberId: myMemberId,
+          paidByName: myName,
+          amount: amt,
+          description: formDesc.trim(),
+          date: formDate,
+          createdAt: now,
+        },
+      });
+      setIsOnline(false);
+      setShowModal(false);
+      return;
+    }
+
+    if (!online) {
+      Alert.alert('Offline', 'Editing existing entries requires an internet connection.');
+      return;
+    }
+
     try {
       if (editingId) {
-        await supabase
+        const { error } = await supabase
           .from('room_entries')
           .update({
             amount: amt,
@@ -224,8 +341,9 @@ export default function SharedRoom() {
             date: formDate
           })
           .eq('id', editingId);
+        if (error) throw error;
       } else {
-        await supabase
+        const { error } = await supabase
           .from('room_entries')
           .insert({
             room_code: roomCode,
@@ -237,8 +355,10 @@ export default function SharedRoom() {
             is_paid: false,
             created_at: new Date().toISOString()
           });
+        if (error) throw error;
       }
       setShowModal(false);
+      fetchRoomData();
     } catch (e) {
       console.error(e);
       Alert.alert('Error', 'Failed to save. Check your connection.');
@@ -246,11 +366,85 @@ export default function SharedRoom() {
   };
 
   const togglePaid = async (entry: SharedRoomEntry) => {
+    const nextIsPaid = !entry.isPaid;
     const online = await isInternetReachable();
-    if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to update entries.'); return; }
+    if (!online) {
+      const nextEntries = entries.map((e) => (e.id === entry.id ? { ...e, isPaid: nextIsPaid } : e));
+      setEntries(nextEntries);
+      await setCachedRoom(roomCode, {
+        roomName,
+        members,
+        entries: nextEntries,
+        lastSynced: lastSynced || new Date().toISOString(),
+      });
+      await enqueue({
+        id: `q-${Date.now()}`,
+        scope: 'shared_room',
+        roomCode,
+        action: 'toggle_paid',
+        entryId: entry.id,
+        nextIsPaid,
+      });
+      setIsOnline(false);
+      return;
+    }
     try {
-      await supabase.from('room_entries').update({ is_paid: !entry.isPaid }).eq('id', entry.id);
+      const { error } = await supabase.from('room_entries').update({ is_paid: nextIsPaid }).eq('id', entry.id);
+      if (error) throw error;
+      fetchRoomData();
     } catch { Alert.alert('Error', 'Failed to update'); }
+  };
+
+  const settleAllPending = () => {
+    const pendingIds = entries.filter((e) => !e.isPaid).map((e) => e.id);
+    if (pendingIds.length === 0) return;
+    Alert.alert('Settle All Pending?', `Mark all ${pendingIds.length} pending entries as settled?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Settle All',
+        onPress: async () => {
+          const online = await isInternetReachable();
+          if (!online) {
+            Alert.alert('Offline', 'Connect to the internet to settle all entries.');
+            return;
+          }
+          try {
+            const { error } = await supabase
+              .from('room_entries')
+              .update({ is_paid: true })
+              .in('id', pendingIds);
+            if (error) throw error;
+            fetchRoomData();
+          } catch {
+            Alert.alert('Error', 'Failed to settle all entries');
+          }
+        },
+      },
+    ]);
+  };
+
+  const shareViaWhatsApp = () => {
+    const pending = entries.filter((e) => !e.isPaid);
+    let msg = `🏠 *${roomName}* (${roomCode})\n━━━━━━━━━━━━━━━━━━━━\n`;
+    if (pending.length > 0) {
+      pending.slice(0, 12).forEach((e) => {
+        msg += `• ${e.paidByName} paid ₹${e.amount.toLocaleString('en-IN')} — ${e.description}\n`;
+      });
+      msg += `━━━━━━━━━━━━━━━━━━━━\n`;
+    }
+    if (myBalance === 0) {
+      msg += `✅ *All settled — no dues!*`;
+    } else if (myBalance > 0) {
+      msg += `💰 *I am owed ₹${Math.abs(myBalance).toLocaleString('en-IN')}*`;
+    } else {
+      msg += `💸 *I owe ₹${Math.abs(myBalance).toLocaleString('en-IN')}*`;
+    }
+    msg += `\n\nJoin link: paisapilot://join-shared-room?code=${roomCode}\n_Sent from PaisaPilot_`;
+    const url = `whatsapp://send?text=${encodeURIComponent(msg)}`;
+    Linking.canOpenURL(url).then((supported) => {
+      if (supported) Linking.openURL(url);
+      else Alert.alert('WhatsApp Missing', 'We could not find WhatsApp on your phone.');
+    });
   };
 
   const deleteEntry = (entryId: string) => {
@@ -260,7 +454,9 @@ export default function SharedRoom() {
         const online = await isInternetReachable();
         if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to delete entries.'); return; }
         try {
-          await supabase.from('room_entries').delete().eq('id', entryId);
+          const { error } = await supabase.from('room_entries').delete().eq('id', entryId);
+          if (error) throw error;
+          fetchRoomData();
         } catch { Alert.alert('Error', 'Failed to delete'); }
       }},
     ]);
@@ -312,6 +508,16 @@ export default function SharedRoom() {
     return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   };
 
+  if (!roomsLoaded) {
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.background, padding: 20, paddingTop: 100 }}>
+        <View style={{ backgroundColor: theme.card, borderRadius: 20, height: 120, marginBottom: 20, opacity: 0.5 }} />
+        <View style={{ backgroundColor: theme.card, borderRadius: 16, height: 80, marginBottom: 20, opacity: 0.5 }} />
+        <View style={{ backgroundColor: theme.card, borderRadius: 22, height: 200, opacity: 0.5 }} />
+      </View>
+    );
+  }
+
   if (!localRoom) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.background, alignItems: 'center', justifyContent: 'center', padding: 40 }}>
@@ -342,7 +548,12 @@ export default function SharedRoom() {
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 20, fontWeight: '700', color: theme.ink, letterSpacing: -0.5 , fontFamily: 'FjallaOne_400Regular'}} numberOfLines={1}>{roomName}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-              {isOnline ? (
+              {syncing ? (
+                <>
+                  <ActivityIndicator size="small" color={theme.primary} style={{ transform: [{ scale: 0.65 }] }} />
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary , fontFamily: 'FjallaOne_400Regular'}}>Syncing...</Text>
+                </>
+              ) : isOnline ? (
                 <>
                   <Wifi size={11} color={theme.primary} />
                   <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary , fontFamily: 'FjallaOne_400Regular'}}>Live Synced</Text>
@@ -361,18 +572,26 @@ export default function SharedRoom() {
             </View>
           </View>
         </View>
-        <TouchableOpacity onPress={leaveRoom} activeOpacity={0.7}
-          style={{ padding: 10, borderRadius: 14, backgroundColor: theme.danger + '12', borderWidth: 1, borderColor: theme.danger + '25' }}>
-          <LogOut size={18} color={theme.danger} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity onPress={shareViaWhatsApp} activeOpacity={0.7}
+            style={{ padding: 10, borderRadius: 14, backgroundColor: '#25D36615', borderWidth: 1, borderColor: '#25D36630' }}>
+            <MessageCircle size={18} color="#25D366" />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={leaveRoom} activeOpacity={0.7}
+            style={{ padding: 10, borderRadius: 14, backgroundColor: theme.danger + '12', borderWidth: 1, borderColor: theme.danger + '25' }}>
+            <LogOut size={18} color={theme.danger} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Offline Banner */}
-      {!isOnline && (
-        <View style={{ backgroundColor: theme.danger + '15', borderBottomWidth: 1, borderBottomColor: theme.danger + '30', paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <WifiOff size={14} color={theme.danger} />
-          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.danger, fontFamily: 'FjallaOne_400Regular', flex: 1 }}>
-            You're offline — showing cached data. Writes are disabled.
+      {/* Offline / Pending Sync Banner */}
+      {(!isOnline || pendingOfflineCount > 0) && (
+        <View style={{ backgroundColor: theme.warning + '18', borderBottomWidth: 1, borderBottomColor: theme.warning + '35', paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <WifiOff size={14} color={theme.warning} />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.warning, fontFamily: 'FjallaOne_400Regular', flex: 1 }}>
+            {!isOnline
+              ? `Offline mode — new entries will auto-sync${pendingOfflineCount > 0 ? ` (${pendingOfflineCount} pending)` : ''}.`
+              : `${pendingOfflineCount} offline change${pendingOfflineCount > 1 ? 's' : ''} syncing...`}
           </Text>
         </View>
       )}
@@ -384,6 +603,38 @@ export default function SharedRoom() {
           <View style={{ backgroundColor: theme.card, borderRadius: 16, height: 80, marginBottom: 20, opacity: 0.5 }} />
           <View style={{ backgroundColor: theme.card, borderRadius: 22, height: 200, opacity: 0.5 }} />
         </View>
+      ) : !hasLoadedData ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: theme.danger + '15', alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
+            <WifiOff size={28} color={theme.danger} />
+          </View>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.ink, marginBottom: 8, textAlign: 'center', fontFamily: 'FjallaOne_400Regular' }}>
+            Couldn't load room data
+          </Text>
+          <Text style={{ fontSize: 13, color: theme.muted, textAlign: 'center', lineHeight: 20, marginBottom: 24, fontFamily: 'FjallaOne_400Regular' }}>
+            {loadError || 'Unable to reach the database right now.'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              setLoading(true);
+              fetchRoomData().then((ok) => {
+                if (ok) subscribeRealtime();
+              });
+            }}
+            activeOpacity={0.85}
+            style={{ borderRadius: 14, overflow: 'hidden' }}
+          >
+            <LinearGradient
+              colors={theme.primaryGradient}
+              start={Gradients.diagonal.start}
+              end={Gradients.diagonal.end}
+              style={{ paddingHorizontal: 22, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+            >
+              <RefreshCw size={16} color="#fff" />
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14, fontFamily: 'FjallaOne_400Regular' }}>Retry</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
       ) : (
         <ScrollView 
           style={{ flex: 1 }} 
@@ -394,15 +645,33 @@ export default function SharedRoom() {
 
           {/* Net Balance Card */}
           <View style={{
-            backgroundColor: myBalance === 0 ? (isDark ? 'rgba(16,185,129,0.08)' : '#ECFDF5') : myBalance > 0 ? (isDark ? 'rgba(16,185,129,0.08)' : '#ECFDF5') : (isDark ? 'rgba(244,63,94,0.08)' : '#FFF1F2'),
+            backgroundColor: (syncing && entries.length === 0)
+              ? theme.card
+              : myBalance >= 0
+                ? theme.success + '14'
+                : theme.danger + '14',
             borderRadius: 20, padding: 20, marginBottom: 20,
             borderWidth: 1.5,
-            borderColor: myBalance === 0 ? theme.success + '30' : myBalance > 0 ? theme.success + '30' : theme.danger + '30',
+            borderColor: (syncing && entries.length === 0)
+              ? theme.border
+              : myBalance >= 0 ? theme.success + '35' : theme.danger + '35',
           }}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: theme.muted, textTransform: 'uppercase', letterSpacing: 1.5, marginBottom: 8 , fontFamily: 'FjallaOne_400Regular'}}>
-              Your Balance
-            </Text>
-            {myBalance === 0 ? (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.muted, textTransform: 'uppercase', letterSpacing: 1.5, fontFamily: 'FjallaOne_400Regular'}}>
+                Your Balance
+              </Text>
+              {entries.some(e => !e.isPaid) && (
+                <TouchableOpacity onPress={settleAllPending} style={{ backgroundColor: theme.success + '20', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>Settle All</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {syncing && entries.length === 0 ? (
+              <View>
+                <Text style={{ fontSize: 20, fontWeight: '900', color: theme.primary , fontFamily: 'FjallaOne_400Regular'}}>Checking latest balance...</Text>
+                <Text style={{ fontSize: 13, color: theme.muted, fontWeight: '600', marginTop: 4 , fontFamily: 'FjallaOne_400Regular'}}>Syncing with database</Text>
+              </View>
+            ) : myBalance === 0 ? (
               <View>
                 <Text style={{ fontSize: 24, fontWeight: '900', color: theme.success , fontFamily: 'FjallaOne_400Regular'}}>All Settled!</Text>
                 <Text style={{ fontSize: 14, color: theme.muted, fontWeight: '600', marginTop: 4 , fontFamily: 'FjallaOne_400Regular'}}>No pending dues</Text>

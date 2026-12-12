@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <service
+      android:name="expo.modules.upiautodetect.UpiNotificationListenerService"
+      android:label="PaisaPilot UPI Auto-Detect"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+    </service>
+
+    <activity
+      android:name="expo.modules.upiautodetect.UpiPopupActivity"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:launchMode="singleTop"
+      android:exported="false"
+      android:windowSoftInputMode="adjustResize|stateVisible" />
+
+    <receiver
+      android:name="expo.modules.upiautodetect.UpiNotificationActionReceiver"
+      android:exported="false" />
+  </application>
+</manifest>

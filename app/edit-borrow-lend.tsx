@@ -1,20 +1,21 @@
-import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Linking } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Check, IndianRupee, PlusCircle, MinusCircle } from 'lucide-react-native';
-import { Colors, Gradients } from '../constants/Colors';
+import { ArrowLeft, Check, IndianRupee, PlusCircle, MinusCircle, Phone, Smartphone } from 'lucide-react-native';
+import { Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
+import { buildPhoneUpiUri, extractTenDigitMobile } from '../utils/upi';
 
 export default function EditBorrowLend() {
   const { id, type } = useLocalSearchParams<{ id: string; type: 'borrowed' | 'lent' }>();
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
 
   const [person, setPerson] = useState('');
+  const [phone, setPhone] = useState('');
   const [currentAmount, setCurrentAmount] = useState(0);
   const [actionType, setActionType] = useState<'pay' | 'add'>('pay');
   const [amountStr, setAmountStr] = useState('');
@@ -25,12 +26,13 @@ export default function EditBorrowLend() {
   useEffect(() => {
     const fetchRecord = async () => {
       try {
-        const record = await db.getFirstAsync<{ person: string; amount: number }>(
-          `SELECT person, amount FROM ${table} WHERE id = ?`, [id]
+        const record = await db.getFirstAsync<{ person: string; amount: number; phone?: string }>(
+          `SELECT person, amount, phone FROM ${table} WHERE id = ?`, [id]
         );
         if (record) {
           setPerson(record.person);
           setCurrentAmount(record.amount);
+          setPhone(record.phone || '');
         } else {
           Alert.alert('Error', 'Record not found.');
           router.back();
@@ -62,14 +64,38 @@ export default function EditBorrowLend() {
       const finalAmount = Math.max(0, newAmount);
       const newStatus = finalAmount === 0 ? 'settled' : 'pending';
 
+      const cleanPhone = phone.replace(/\D/g, '') || null;
       await db.runAsync(
-        `UPDATE ${table} SET amount = ?, status = ? WHERE id = ?`,
-        [finalAmount, newStatus, id]
+        `UPDATE ${table} SET amount = ?, status = ?, phone = ? WHERE id = ?`,
+        [finalAmount, newStatus, cleanPhone, id]
       );
       router.back();
     } catch (e) {
       console.error(e);
       Alert.alert('Oops!', 'We could not update your record. Please try again.');
+    }
+  };
+
+  const validMobile = extractTenDigitMobile(phone);
+
+  const payViaUpi = async () => {
+    const payAmt = parseFloat(amountStr) > 0 ? parseFloat(amountStr) : currentAmount;
+    const uri = buildPhoneUpiUri({
+      phone,
+      payeeName: person,
+      amount: payAmt,
+      note: `PaisaPilot settle with ${person}`,
+    });
+    if (!uri) return;
+    try {
+      const supported = await Linking.canOpenURL(uri);
+      if (!supported) {
+        Alert.alert('No UPI App Found', 'Install GPay, PhonePe, Paytm, or BHIM to pay via UPI.');
+        return;
+      }
+      await Linking.openURL(uri);
+    } catch {
+      Alert.alert('Error', 'Could not launch UPI app.');
     }
   };
 
@@ -153,6 +179,38 @@ export default function EditBorrowLend() {
             ? `This will reduce the debt amount. If it reaches 0, the record will be settled.`
             : `This will increase the total debt amount.`}
         </Text>
+
+        {/* Mobile Number (optional) */}
+        <View style={{ marginTop: 22 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <Phone size={15} color="#25D366" />
+            <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'FjallaOne_400Regular' }}>
+              Mobile Number (WhatsApp & UPI)
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 14 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', color: theme.muted, marginRight: 8 }}>+91</Text>
+            <TextInput
+              style={{ flex: 1, paddingVertical: 13, color: theme.ink, fontSize: 15, fontWeight: '600' }}
+              placeholder="9876543210 (optional)"
+              placeholderTextColor={theme.muted}
+              keyboardType="number-pad"
+              maxLength={10}
+              value={phone}
+              onChangeText={(t) => setPhone(t.replace(/\D/g, ''))}
+            />
+          </View>
+        </View>
+
+        {type === 'borrowed' && currentAmount > 0 && validMobile && (
+          <TouchableOpacity onPress={payViaUpi} activeOpacity={0.8}
+            style={{ marginTop: 18, backgroundColor: theme.primary + '16', borderWidth: 1, borderColor: theme.primary + '35', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            <Smartphone size={18} color={theme.primary} />
+            <Text style={{ color: theme.primary, fontWeight: '800', fontSize: 14, fontFamily: 'Inter_700Bold' }}>
+              Pay via UPI (+91 {validMobile})
+            </Text>
+          </TouchableOpacity>
+        )}
 
       </ScrollView>
 

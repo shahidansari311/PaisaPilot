@@ -1,35 +1,41 @@
 import { View, Text, TouchableOpacity, ScrollView, TextInput, Modal, KeyboardAvoidingView, Platform, RefreshControl, ActivityIndicator } from 'react-native';
 import { CustomAlert as Alert } from '../../utils/alert';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useThemeStore } from '../../store/useThemeStore';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, UserPlus, Receipt, Trash2, Edit2, Check, X, Users, ChevronDown, Share, Cloud, LogOut, WifiOff, Wifi } from 'lucide-react-native';
+import { useAppTheme } from '../../store/useThemeStore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, UserPlus, Receipt, Trash2, Edit2, Check, X, Users, ChevronDown, Share, Cloud, LogOut, WifiOff, Wifi, RefreshCw, FileText } from 'lucide-react-native';
 import { supabase } from '../../config/supabaseConfig';
 import { LiveSplitGroup, LiveSplitMember, LiveSplitExpense } from '../../types/database';
 import { useLiveSplitStore } from '../../store/useLiveSplitStore';
-import { Colors } from '../../constants/Colors';
 import * as Linking from 'expo-linking';
 import { isInternetReachable } from '../../utils/network';
+import { calculateGroupMemberBalances, calculateGroupSettlements } from '../../utils/splitCalculator';
+import { exportLiveGroupPDF } from '../../utils/export';
+import { PendingSettlement, SettleUpModal } from '../../components/SettleUpModal';
+import { animateLayout } from '../../utils/animations';
 
 export default function LiveGroupDetails() {
   const { id } = useLocalSearchParams();
   const roomCode = id as string;
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const accentColor = theme.primary;
   
-  const { getGroupById, removeGroup, getCachedGroup, setCachedGroup, loadCache } = useLiveSplitStore();
+  const { getGroupById, removeGroup, getCachedGroup, setCachedGroup, loadCache, loadGroups, loaded: groupsLoaded } = useLiveSplitStore();
   const localInfo = getGroupById(roomCode);
 
   const [group, setGroup] = useState<LiveSplitGroup | null>(null);
   const [participants, setParticipants] = useState<LiveSplitMember[]>([]);
   const [expenses, setExpenses] = useState<LiveSplitExpense[]>([]);
-  const [settlements, setSettlements] = useState<{from: string; to: string; amount: number}[]>([]);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [hasLoadedData, setHasLoadedData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
+  const [simplifyDebts, setSimplifyDebts] = useState(true);
+  const [settleModal, setSettleModal] = useState<{ visible: boolean; fromId?: string; toId?: string; amount?: number }>({ visible: false });
 
   // Modals & Forms
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
@@ -42,78 +48,140 @@ export default function LiveGroupDetails() {
 
   const myMemberId = localInfo?.myMemberId || '';
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const isMountedRef = useRef(true);
+  const fetchSeqRef = useRef(0);
+  const hasLoadedDataRef = useRef(false);
 
-  const fetchData = async () => {
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!groupsLoaded) loadGroups();
+  }, [groupsLoaded, loadGroups]);
+
+  const fetchData = useCallback(async () => {
+    if (!roomCode) return false;
+    const seq = ++fetchSeqRef.current;
+    if (isMountedRef.current) {
+      setSyncing(true);
+      setLoadError(null);
+    }
     try {
-      const { data: g } = await supabase.from('live_split_groups').select('*').eq('id', roomCode).single();
-      if (g) setGroup(g);
-      
-      const { data: parts } = await supabase.from('live_split_members').select('*').eq('group_id', roomCode);
-      const partList = parts || [];
-      setParticipants(partList);
-      
-      const { data: exps } = await supabase.from('live_split_expenses').select('*').eq('group_id', roomCode).order('created_at', { ascending: false });
-      const expList = exps || [];
-      setExpenses(expList);
-      if (parts) calculateSettlements(partList, expList);
+      const [groupRes, partsRes, expsRes] = await Promise.all([
+        supabase.from('live_split_groups').select('*').eq('id', roomCode).single(),
+        supabase.from('live_split_members').select('*').eq('group_id', roomCode),
+        supabase.from('live_split_expenses').select('*').eq('group_id', roomCode).order('created_at', { ascending: false }),
+      ]);
 
-      // Update cache
+      if (!isMountedRef.current || seq !== fetchSeqRef.current) return false;
+
+      if (partsRes.error || expsRes.error || !partsRes.data || !expsRes.data) {
+        throw partsRes.error || expsRes.error || new Error('Incomplete live group data received');
+      }
+
+      if (groupRes.data) setGroup(groupRes.data);
+      const partList = partsRes.data;
+      const expList = expsRes.data;
+      setParticipants(partList);
+      setExpenses(expList);
+
       const now = new Date().toISOString();
       setLastSynced(now);
+      setIsOnline(true);
+      hasLoadedDataRef.current = true;
+      setHasLoadedData(true);
+      setLoadError(null);
+
       await setCachedGroup(roomCode, {
-        groupName: g?.name || localInfo?.groupName || '',
+        groupName: groupRes.data?.name || localInfo?.groupName || '',
         participants: partList,
         expenses: expList,
         lastSynced: now,
       });
-    } catch (e) { console.error(e); }
-  };
+      return true;
+    } catch (e) {
+      console.error(e);
+      if (isMountedRef.current && seq === fetchSeqRef.current) {
+        const online = await isInternetReachable();
+        if (isMountedRef.current) {
+          setIsOnline(online);
+          setLoadError(online ? 'Database is taking too long or failed to respond.' : 'You appear to be offline.');
+        }
+      }
+      return false;
+    } finally {
+      if (isMountedRef.current && seq === fetchSeqRef.current) {
+        setSyncing(false);
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [roomCode, localInfo?.groupName, setCachedGroup]);
 
-  // ── Init: load cache, check network, subscribe realtime ──
+  const subscribeRealtime = useCallback(() => {
+    if (!roomCode || channelRef.current) return;
+    const channel = supabase.channel(`live_room_${roomCode}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'live_split_members', filter: `group_id=eq.${roomCode}` }, () => fetchData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'live_split_expenses', filter: `group_id=eq.${roomCode}` }, () => fetchData())
+      .subscribe();
+    channelRef.current = channel;
+  }, [roomCode, fetchData]);
+
+  // ── Init: load cache, fetch from Supabase, subscribe realtime ──
   useEffect(() => {
     if (!roomCode) return;
+    let cancelled = false;
 
     const init = async () => {
-      // Load cache for instant offline display
       await loadCache();
+      if (cancelled) return;
       const cached = getCachedGroup(roomCode);
-      if (cached) {
-        setParticipants(cached.participants || []);
-        setExpenses(cached.expenses || []);
+      const validCache = Boolean(cached && cached.participants && cached.expenses && (cached.expenses.length === 0 || cached.participants.length > 0));
+      if (validCache && cached) {
+        setParticipants(cached.participants);
+        setExpenses(cached.expenses);
         setLastSynced(cached.lastSynced || null);
-        calculateSettlements(cached.participants || [], cached.expenses || []);
-        setLoading(false); // Show cached immediately
+        hasLoadedDataRef.current = true;
+        setHasLoadedData(true);
+        setLoading(false);
       }
 
-      // Check connectivity
-      const online = await isInternetReachable();
-      setIsOnline(online);
-
-      if (online) {
-        await fetchData();
+      const ok = await fetchData();
+      if (cancelled) return;
+      if (ok) {
         subscribeRealtime();
+      } else {
+        const online = await isInternetReachable();
+        if (!cancelled) {
+          setIsOnline(online);
+          if (online) subscribeRealtime();
+          setLoading(false);
+        }
       }
-      setLoading(false);
     };
 
     init();
 
     return () => {
+      cancelled = true;
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current);
         channelRef.current = null;
       }
     };
-  }, [roomCode]);
+  }, [roomCode, loadCache, getCachedGroup, fetchData, subscribeRealtime]);
 
   // ── Poll network state every 5s to auto-reconnect ──
   useEffect(() => {
     const interval = setInterval(async () => {
       const online = await isInternetReachable();
-      if (online && !isOnline) {
+      if (!isMountedRef.current) return;
+      if (online && (!isOnline || !hasLoadedDataRef.current)) {
         setIsOnline(true);
-        await fetchData();
-        subscribeRealtime();
+        const ok = await fetchData();
+        if (ok) subscribeRealtime();
       } else if (!online && isOnline) {
         setIsOnline(false);
         if (channelRef.current) {
@@ -123,79 +191,118 @@ export default function LiveGroupDetails() {
       }
     }, 5000);
     return () => clearInterval(interval);
-  }, [isOnline]);
-
-  const subscribeRealtime = () => {
-    if (channelRef.current) return; // Already subscribed
-    const channel = supabase.channel(`live_room_${roomCode}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'live_split_members', filter: `group_id=eq.${roomCode}` }, () => fetchData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'live_split_expenses', filter: `group_id=eq.${roomCode}` }, () => fetchData())
-      .subscribe();
-    channelRef.current = channel;
-  };
+  }, [isOnline, fetchData, subscribeRealtime]);
 
   const onRefresh = async () => {
-    const online = await isInternetReachable();
-    setIsOnline(online);
-    if (!online) {
-      setRefreshing(false);
-      Alert.alert('Offline', 'Cannot refresh — no internet connection. Showing cached data.');
-      return;
-    }
     setRefreshing(true);
-    fetchData().finally(() => setRefreshing(false));
+    const ok = await fetchData();
+    if (ok) {
+      subscribeRealtime();
+    } else {
+      const online = await isInternetReachable();
+      setIsOnline(online);
+      if (!online) {
+        Alert.alert('Offline', 'Cannot refresh — no internet connection. Showing cached data.');
+      }
+    }
+    setRefreshing(false);
   };
 
-  const calculateSettlements = (parts: LiveSplitMember[], exps: LiveSplitExpense[]) => {
-    if (parts.length === 0 || exps.length === 0) { setSettlements([]); return; }
-    const balances: Record<string, number> = {};
-    parts.forEach(p => balances[p.id] = 0);
-
-    for (const exp of exps) {
-      if (balances[exp.paid_by_member_id] !== undefined) {
-        balances[exp.paid_by_member_id] += Number(exp.total_amount);
-      }
-      
+  const { sharesByExpenseId, memberBalances, settlements } = useMemo(() => {
+    const sharesMap: Record<string, { participantId: string; owedAmount: number }[]> = {};
+    for (const exp of expenses) {
       const included = exp.split_between_ids || [];
-      if (included.length > 0) {
-        const splitAmount = Number(exp.total_amount) / included.length;
-        for (const pId of included) {
-          if (balances[pId] !== undefined) {
-            balances[pId] -= splitAmount;
-          }
-        }
-      }
+      if (included.length === 0) continue;
+      const perHead = Number(exp.total_amount) / included.length;
+      sharesMap[exp.id] = included.map((pid) => ({ participantId: pid, owedAmount: perHead }));
     }
-
-    const debtors = Object.keys(balances).filter(k => balances[k] < -0.01).map(k => ({ id: k, amount: -balances[k] })).sort((a,b) => b.amount - a.amount);
-    const creditors = Object.keys(balances).filter(k => balances[k] > 0.01).map(k => ({ id: k, amount: balances[k] })).sort((a,b) => b.amount - a.amount);
-    
-    const results: {from: string; to: string; amount: number}[] = [];
-    let i = 0, j = 0;
-    while (i < debtors.length && j < creditors.length) {
-      const settleAmount = Math.min(debtors[i].amount, creditors[j].amount);
-      const fromName = parts.find(p => p.id === debtors[i].id)?.name || 'Unknown';
-      const toName = parts.find(p => p.id === creditors[j].id)?.name || 'Unknown';
-      
-      results.push({ from: fromName, to: toName, amount: settleAmount });
-      
-      debtors[i].amount -= settleAmount;
-      creditors[j].amount -= settleAmount;
-      
-      if (debtors[i].amount < 0.01) i++;
-      if (creditors[j].amount < 0.01) j++;
-    }
-    setSettlements(results);
-  };
+    const cleanParts = participants.map((p) => ({ id: p.id, name: p.name }));
+    const cleanExps = expenses.map((e) => ({
+      id: e.id,
+      paidBy: e.paid_by_member_id,
+      totalAmount: Number(e.total_amount),
+    }));
+    return {
+      sharesByExpenseId: sharesMap,
+      memberBalances: calculateGroupMemberBalances(cleanParts, cleanExps, sharesMap),
+      settlements: calculateGroupSettlements(cleanParts, cleanExps, sharesMap, simplifyDebts),
+    };
+  }, [participants, expenses, simplifyDebts]);
 
   const handleShareWhatsApp = () => {
-    if (!group) return;
-    const msg = `Join my Live Split Group "${group.name}" on PaisaPilot! \n\nUse Code: *${roomCode}*\n\nLet's split our expenses easily.`;
+    const gName = group?.name || localInfo?.groupName || 'Live Group';
+    let msg = `Join my Live Split Group "${gName}" on PaisaPilot!\n\nCode: *${roomCode}*\nLink: paisapilot://join-live-group?code=${roomCode}`;
+    if (settlements.length > 0) {
+      msg += `\n\n*Current Settlements:*\n`;
+      settlements.forEach((s) => {
+        msg += `• ${s.from} owes ${s.to} ₹${s.amount.toFixed(2)}\n`;
+      });
+    }
     const url = `whatsapp://send?text=${encodeURIComponent(msg)}`;
     Linking.canOpenURL(url).then(supported => {
       if (supported) Linking.openURL(url);
       else Alert.alert('Error', 'WhatsApp is not installed on this device');
     });
+  };
+
+  const handleExportPDF = async () => {
+    try {
+      await exportLiveGroupPDF(group?.name || localInfo?.groupName || 'Live Group', participants, expenses);
+    } catch (e: any) {
+      Alert.alert('Export Failed', e?.message || 'Failed to generate PDF report');
+    }
+  };
+
+  const saveSettlement = async (transfers: PendingSettlement[]) => {
+    if (transfers.length === 0) return;
+    const online = await isInternetReachable();
+    if (!online) { Alert.alert("You're Offline", 'Connect to the internet to record settlements.'); return; }
+    try {
+      const rows = transfers.map((t) => {
+        const fromName = participants.find(p => p.id === t.fromId)?.name || 'Someone';
+        const toName = participants.find(p => p.id === t.toId)?.name || 'Someone';
+        return {
+          group_id: roomCode,
+          paid_by_member_id: t.fromId,
+          total_amount: t.amount,
+          description: `Settlement: ${fromName} → ${toName}`,
+          split_between_ids: [t.toId],
+        };
+      });
+      const { error } = await supabase.from('live_split_expenses').insert(rows);
+      if (error) throw error;
+      fetchData();
+    } catch {
+      Alert.alert('Error', 'Failed to record settlement.');
+    }
+  };
+
+  const settleAllDebts = () => {
+    if (settlements.length === 0) return;
+    Alert.alert('Settle All Debts?', `Record ${settlements.length} settlement payment${settlements.length > 1 ? 's' : ''} to clear the group?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Settle All',
+        onPress: async () => {
+          const online = await isInternetReachable();
+          if (!online) { Alert.alert("You're Offline", 'Connect to the internet to settle all.'); return; }
+          try {
+            const rows = settlements.map((s) => ({
+              group_id: roomCode,
+              paid_by_member_id: s.fromId,
+              total_amount: s.amount,
+              description: `Settlement: ${s.from} → ${s.to}`,
+              split_between_ids: [s.toId],
+            }));
+            const { error } = await supabase.from('live_split_expenses').insert(rows);
+            if (error) throw error;
+            fetchData();
+          } catch {
+            Alert.alert('Error', 'Failed to settle all debts.');
+          }
+        },
+      },
+    ]);
   };
 
   const leaveGroup = () => {
@@ -244,23 +351,26 @@ export default function LiveGroupDetails() {
     setSavingExpense(true);
     try {
       if (editingExpenseId) {
-        await supabase.from('live_split_expenses').update({
+        const { error } = await supabase.from('live_split_expenses').update({
           paid_by_member_id: expPayerId,
           total_amount: amt,
           description: expDesc.trim(),
           split_between_ids: includedMembers
         }).eq('id', editingExpenseId);
+        if (error) throw error;
       } else {
-        await supabase.from('live_split_expenses').insert({
+        const { error } = await supabase.from('live_split_expenses').insert({
           group_id: roomCode,
           paid_by_member_id: expPayerId,
           total_amount: amt,
           description: expDesc.trim(),
           split_between_ids: includedMembers
         });
+        if (error) throw error;
       }
       
       setShowExpenseModal(false); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setEditingExpenseId(null); setIncludedMembers([]);
+      fetchData();
     } catch (e) { 
       Alert.alert('Error', 'Failed to save expense'); 
     } finally {
@@ -289,7 +399,11 @@ export default function LiveGroupDetails() {
       { text: 'Delete', style: 'destructive', onPress: async () => {
           const online = await isInternetReachable();
           if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to delete expenses.'); return; }
-          await supabase.from('live_split_expenses').delete().eq('id', expId);
+          try {
+            const { error } = await supabase.from('live_split_expenses').delete().eq('id', expId);
+            if (error) throw error;
+            fetchData();
+          } catch { Alert.alert('Error', 'Failed to delete expense'); }
       }}
     ]);
   };
@@ -299,6 +413,14 @@ export default function LiveGroupDetails() {
     const d = new Date(iso);
     return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   };
+
+  if (!groupsLoaded) {
+    return (
+      <View style={{ flex: 1, backgroundColor: theme.background, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color={accentColor} />
+      </View>
+    );
+  }
 
   if (!localInfo) {
     return (
@@ -315,13 +437,18 @@ export default function LiveGroupDetails() {
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={{ marginRight: 12, padding: 4 }}>
+          <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={{ marginRight: 12, padding: 4 }}>
             <ArrowLeft size={22} color={theme.ink} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 18, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }} numberOfLines={1}>{group?.name || localInfo?.groupName || 'Loading...'}</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-              {isOnline ? (
+              {syncing ? (
+                <>
+                  <ActivityIndicator size="small" color={theme.primary} style={{ transform: [{ scale: 0.65 }] }} />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary, fontFamily: 'FjallaOne_400Regular' }}>Syncing...</Text>
+                </>
+              ) : isOnline ? (
                 <>
                   <Wifi size={12} color={theme.primary} />
                   <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary, fontFamily: 'FjallaOne_400Regular' }}>{roomCode}</Text>
@@ -338,6 +465,9 @@ export default function LiveGroupDetails() {
             </View>
           </View>
         </View>
+        <TouchableOpacity onPress={handleExportPDF} activeOpacity={0.7} style={{ padding: 8, backgroundColor: accentColor + '18', borderRadius: 20, marginRight: 8 }}>
+          <FileText size={18} color={accentColor} />
+        </TouchableOpacity>
         <TouchableOpacity onPress={handleShareWhatsApp} activeOpacity={0.7} style={{ padding: 8, backgroundColor: '#25D366' + '20', borderRadius: 20, marginRight: 8 }}>
           <Share size={18} color="#25D366" />
         </TouchableOpacity>
@@ -360,15 +490,61 @@ export default function LiveGroupDetails() {
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
           <ActivityIndicator size="large" color={accentColor} />
         </View>
+      ) : !hasLoadedData ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
+          <WifiOff size={32} color={theme.danger} />
+          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.ink, marginTop: 14, marginBottom: 8, textAlign: 'center', fontFamily: 'FjallaOne_400Regular' }}>
+            Couldn't load group data
+          </Text>
+          <Text style={{ fontSize: 13, color: theme.muted, textAlign: 'center', lineHeight: 20, marginBottom: 20, fontFamily: 'FjallaOne_400Regular' }}>
+            {loadError || 'Unable to reach the database right now.'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              setLoading(true);
+              fetchData().then((ok) => { if (ok) subscribeRealtime(); });
+            }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: accentColor, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 14 }}
+          >
+            <RefreshCw size={16} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '800', fontFamily: 'FjallaOne_400Regular' }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}>
           
+          {/* Quick Actions: Add Expense + Settle Payment */}
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
+            <TouchableOpacity onPress={openAddExpense} activeOpacity={0.8}
+              style={{ flex: 1, backgroundColor: isOnline ? accentColor : theme.surface, paddingVertical: 13, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <Receipt size={17} color={isOnline ? '#fff' : theme.muted} />
+              <Text style={{ color: isOnline ? '#fff' : theme.muted, fontWeight: '800', fontSize: 13, fontFamily: 'Inter_700Bold' }}>Add Expense</Text>
+            </TouchableOpacity>
+            {participants.length >= 2 && (
+              <TouchableOpacity onPress={() => setSettleModal({ visible: true, fromId: myMemberId })} activeOpacity={0.8}
+                style={{ flex: 1, backgroundColor: theme.success + '18', paddingVertical: 13, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: theme.success + '40' }}>
+                <Check size={17} color={theme.success} strokeWidth={2.5} />
+                <Text style={{ color: theme.success, fontWeight: '800', fontSize: 13, fontFamily: 'Inter_700Bold' }}>Settle Payment</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
           {/* Settlements Summary */}
-          {settlements.length > 0 && (
+          {settlements.length > 0 ? (
             <View style={{ backgroundColor: accentColor + '10', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: accentColor + '40', marginBottom: 24 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <Users size={18} color={accentColor} />
-                <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textTransform: 'uppercase', letterSpacing: 1, fontFamily: 'FjallaOne_400Regular' }}>Who owes who?</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Users size={18} color={accentColor} />
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textTransform: 'uppercase', letterSpacing: 1, fontFamily: 'FjallaOne_400Regular' }}>Who owes who?</Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity onPress={() => { animateLayout(); setSimplifyDebts((v) => !v); }} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: accentColor + '20' }}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: accentColor, fontFamily: 'FjallaOne_400Regular' }}>{simplifyDebts ? 'Simplified' : 'Direct'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={settleAllDebts} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>Settle All</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
               {settlements.map((s, i) => {
                 const isReceiving = s.to === localInfo.myName;
@@ -376,13 +552,25 @@ export default function LiveGroupDetails() {
                 const settleColor = isReceiving ? theme.success : isPaying ? theme.danger : theme.ink;
                 return (
                 <View key={i} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: i < settlements.length -1 ? 1 : 0, borderBottomColor: accentColor + '20' }}>
-                  <Text style={{ fontSize: 15, fontWeight: '600', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>{isPaying ? 'You' : s.from} <Text style={{ color: theme.muted, fontWeight: '400', fontFamily: 'FjallaOne_400Regular' }}>give</Text> {isReceiving ? 'You' : s.to}</Text>
-                  <Text style={{ fontSize: 15, fontWeight: '800', color: settleColor, fontFamily: 'FjallaOne_400Regular' }}>₹{s.amount.toFixed(2)}</Text>
+                  <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>{isPaying ? 'You' : s.from} <Text style={{ color: theme.muted, fontWeight: '400', fontFamily: 'FjallaOne_400Regular' }}>give</Text> {isReceiving ? 'You' : s.to}</Text>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: settleColor, marginRight: 10, fontFamily: 'FjallaOne_400Regular' }}>₹{s.amount.toFixed(2)}</Text>
+                  <TouchableOpacity onPress={() => setSettleModal({ visible: true, fromId: s.fromId, toId: s.toId, amount: s.amount })} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>Settle</Text>
+                  </TouchableOpacity>
                 </View>
                 );
               })}
             </View>
-          )}
+          ) : expenses.length > 0 ? (
+            <View style={{ backgroundColor: theme.success + '14', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: theme.success + '35', marginBottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 15, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>All settled up! 🎉</Text>
+              {participants.length >= 2 && (
+                <TouchableOpacity onPress={() => setSettleModal({ visible: true })} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success }}>+ Settle Up</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ) : null}
 
           {/* Participants */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -392,11 +580,18 @@ export default function LiveGroupDetails() {
             {participants.length === 0 ? (
               <Text style={{ color: theme.muted, fontStyle: 'italic', fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>No participants yet.</Text>
             ) : (
-              participants.map(p => (
-                <View key={p.id} style={{ backgroundColor: p.id === myMemberId ? accentColor + '18' : theme.surface, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: p.id === myMemberId ? accentColor + '40' : theme.border }}>
-                  <Text style={{ fontWeight: '600', color: p.id === myMemberId ? accentColor : theme.ink, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>{p.name} {p.id === myMemberId && '(You)'}</Text>
-                </View>
-              ))
+              participants.map(p => {
+                const bal = memberBalances[p.id] || 0;
+                const balColor = bal > 0.01 ? theme.success : bal < -0.01 ? theme.danger : theme.muted;
+                return (
+                  <View key={p.id} style={{ backgroundColor: p.id === myMemberId ? accentColor + '18' : theme.surface, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: p.id === myMemberId ? accentColor + '40' : theme.border, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ fontWeight: '600', color: p.id === myMemberId ? accentColor : theme.ink, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>{p.name} {p.id === myMemberId && '(You)'}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: balColor }}>
+                      {Math.abs(bal) < 0.01 ? '• Settled' : `${bal > 0 ? '+' : '-'}₹${Math.abs(bal).toFixed(0)}`}
+                    </Text>
+                  </View>
+                );
+              })
             )}
           </View>
 
@@ -422,15 +617,23 @@ export default function LiveGroupDetails() {
             ) : (
               expenses.map((exp, i) => {
                 const payer = participants.find(p => p.id === exp.paid_by_member_id)?.name || 'Unknown';
+                const isSettlement = exp.description.startsWith('Settlement:');
                 return (
-                  <TouchableOpacity key={exp.id} onPress={() => setExpandedExpenseId(expandedExpenseId === exp.id ? null : exp.id)} onLongPress={() => handleExpenseAction(exp)} delayLongPress={300} activeOpacity={0.7}
+                  <TouchableOpacity key={exp.id} onPress={() => { animateLayout(); setExpandedExpenseId(expandedExpenseId === exp.id ? null : exp.id); }} onLongPress={() => handleExpenseAction(exp)} delayLongPress={300} activeOpacity={0.7}
                     style={{ padding: 16, borderBottomWidth: i < expenses.length -1 ? 1 : 0, borderBottomColor: theme.border }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 15, fontWeight: '700', color: theme.ink, marginBottom: 2, fontFamily: 'FjallaOne_400Regular' }}>{exp.description}</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                          <Text style={{ fontSize: 15, fontWeight: '700', color: isSettlement ? theme.success : theme.ink, fontFamily: 'FjallaOne_400Regular' }}>{exp.description}</Text>
+                          {isSettlement && (
+                            <View style={{ backgroundColor: theme.success + '20', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                              <Text style={{ fontSize: 9, fontWeight: '800', color: theme.success }}>SETTLEMENT</Text>
+                            </View>
+                          )}
+                        </View>
                         <Text style={{ fontSize: 12, color: theme.muted, fontFamily: 'FjallaOne_400Regular' }}>Paid by {payer === localInfo.myName ? 'You' : payer}</Text>
                       </View>
-                      <Text style={{ fontSize: 16, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>₹{exp.total_amount}</Text>
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: isSettlement ? theme.success : theme.ink, fontFamily: 'FjallaOne_400Regular' }}>₹{exp.total_amount}</Text>
                     </View>
                     
                     {expandedExpenseId === exp.id && (
@@ -525,6 +728,18 @@ export default function LiveGroupDetails() {
           </TouchableOpacity>
         </KeyboardAvoidingView>
       </Modal>
+
+      <SettleUpModal
+        visible={settleModal.visible}
+        participants={participants.map(p => ({ id: p.id, name: p.id === myMemberId ? `${p.name} (You)` : p.name }))}
+        expenses={expenses.map(e => ({ id: e.id, paidBy: e.paid_by_member_id, totalAmount: Number(e.total_amount) }))}
+        sharesByExpenseId={sharesByExpenseId}
+        initialFromId={settleModal.fromId}
+        initialToId={settleModal.toId}
+        initialAmount={settleModal.amount}
+        onClose={() => setSettleModal({ visible: false })}
+        onConfirm={saveSettlement}
+      />
     </View>
   );
 }

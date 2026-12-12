@@ -1,14 +1,16 @@
-import { View, Text, TouchableOpacity, ScrollView, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { useFocusEffect, router } from 'expo-router';
-import { Colors, Gradients } from '../constants/Colors';
+import { Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ArrowLeft, Check, Edit3, Target, TrendingDown, TrendingUp, Trash2, AlertTriangle, Crosshair } from 'lucide-react-native';
+import { ArrowLeft, Check, Edit3, Target, TrendingDown, TrendingUp, Trash2, AlertTriangle, Plus, X } from 'lucide-react-native';
 import { getMonthRange, getDisplayMonth } from '../utils/dateUtils';
+import { getCycleMonthKey, getOrCarryOverMonthlyBudget } from '../utils/budgetCycle';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { Category } from '../types/database';
 
 interface MonthBudget {
   id: string;
@@ -21,14 +23,27 @@ interface MonthStats {
   totalIncome: number;
 }
 
+interface CategoryBudgetItem {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  color: string;
+  limit: number;
+  spent: number;
+}
+
 export default function BudgetScreen() {
-  const isDark = useThemeStore((s) => s.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [budget, setBudget] = useState<MonthBudget | null>(null);
   const [stats, setStats] = useState<MonthStats>({ totalExpense: 0, totalIncome: 0 });
   const [editing, setEditing] = useState(false);
   const [inputAmount, setInputAmount] = useState('');
+  const [catBudgets, setCatBudgets] = useState<CategoryBudgetItem[]>([]);
+  const [expenseCats, setExpenseCats] = useState<Category[]>([]);
+  const [showCatModal, setShowCatModal] = useState(false);
+  const [selectedCatId, setSelectedCatId] = useState('');
+  const [catLimitStr, setCatLimitStr] = useState('');
   
   const { monthStartDay, loadSettings, loaded: settingsLoaded } = useSettingsStore();
 
@@ -40,26 +55,7 @@ export default function BudgetScreen() {
   const loadData = async () => {
     try {
       const { start, end } = getMonthRange(new Date(), monthStartDay);
-      const month = `${new Date(start).getFullYear()}-${String(new Date(start).getMonth() + 1).padStart(2, '0')}`;
-      
-      // Auto-carryover budget
-      let b = await db.getFirstAsync<MonthBudget>(
-        `SELECT * FROM budgets WHERE period = 'monthly' AND month = ? LIMIT 1`, [month]
-      );
-      if (!b) {
-        // Find most recent budget
-        const last = await db.getFirstAsync<MonthBudget>(
-          `SELECT * FROM budgets WHERE period = 'monthly' ORDER BY month DESC LIMIT 1`
-        );
-        if (last && last.month < month) {
-          const id = 'budget-' + Date.now();
-          await db.runAsync(
-            `INSERT INTO budgets (id, amount, period, month, createdAt) VALUES (?, ?, 'monthly', ?, ?)`,
-            [id, last.amount, month, new Date().toISOString()]
-          );
-          b = { id, amount: last.amount, month };
-        }
-      }
+      const b = await getOrCarryOverMonthlyBudget(db, new Date(), monthStartDay, true);
       setBudget(b || null);
 
       // Check debt toggle
@@ -85,15 +81,71 @@ export default function BudgetScreen() {
       }
       
       setStats({ totalExpense, totalIncome });
+
+      // Load category budgets for active cycle
+      const { month } = getCycleMonthKey(new Date(), monthStartDay);
+      const cats = await db.getAllAsync<Category>(`SELECT * FROM categories WHERE type = 'expense' ORDER BY name ASC`);
+      setExpenseCats(cats);
+      const cbRows = await db.getAllAsync<{ id: string; categoryId: string; amount: number }>(
+        `SELECT id, categoryId, amount FROM budgets WHERE period = 'monthly' AND categoryId IS NOT NULL AND categoryId != '' AND month = ?`,
+        [month]
+      );
+      const spentRows = await db.getAllAsync<{ categoryId: string; total: number }>(
+        `SELECT categoryId, SUM(amount) as total FROM transactions WHERE type = 'expense' AND date >= ? AND date < ? GROUP BY categoryId`,
+        [start, end]
+      );
+      const spentByCat = new Map(spentRows.map((r) => [r.categoryId, r.total || 0]));
+      const catById = new Map(cats.map((c) => [c.id, c]));
+      setCatBudgets(
+        cbRows.map((cb) => {
+          const cat = catById.get(cb.categoryId);
+          return {
+            id: cb.id,
+            categoryId: cb.categoryId,
+            categoryName: cat?.name || 'Category',
+            color: cat?.color || theme.primary,
+            limit: cb.amount,
+            spent: spentByCat.get(cb.categoryId) || 0,
+          };
+        })
+      );
     } catch (e) { console.error(e); }
+  };
+
+  const saveCategoryBudget = async () => {
+    const amt = parseFloat(catLimitStr);
+    if (!selectedCatId) { Alert.alert('Select Category', 'Choose a category first.'); return; }
+    if (!amt || amt <= 0) { Alert.alert('Invalid Amount', 'Enter a valid category limit.'); return; }
+    try {
+      const { month } = getCycleMonthKey(new Date(), monthStartDay);
+      const existing = catBudgets.find((c) => c.categoryId === selectedCatId);
+      if (existing) {
+        await db.runAsync('UPDATE budgets SET amount = ? WHERE id = ?', [amt, existing.id]);
+      } else {
+        await db.runAsync(
+          `INSERT INTO budgets (id, categoryId, amount, period, month, createdAt) VALUES (?, ?, ?, 'monthly', ?, ?)`,
+          [`cb-${Date.now()}`, selectedCatId, amt, month, new Date().toISOString()]
+        );
+      }
+      setShowCatModal(false);
+      setCatLimitStr('');
+      setSelectedCatId('');
+      loadData();
+    } catch {
+      Alert.alert('Error', 'Failed to save category budget.');
+    }
+  };
+
+  const deleteCategoryBudget = async (id: string) => {
+    await db.runAsync('DELETE FROM budgets WHERE id = ?', [id]);
+    loadData();
   };
 
   const saveBudget = async () => {
     const amount = parseFloat(inputAmount);
     if (!amount || amount <= 0) { Alert.alert('Oops!', 'Please enter a valid budget amount.'); return; }
     try {
-      const { start } = getMonthRange(new Date(), monthStartDay);
-      const month = `${new Date(start).getFullYear()}-${String(new Date(start).getMonth() + 1).padStart(2, '0')}`;
+      const { month } = getCycleMonthKey(new Date(), monthStartDay);
       if (budget) {
         await db.runAsync('UPDATE budgets SET amount = ? WHERE id = ?', [amount, budget.id]);
       } else {
@@ -291,7 +343,7 @@ export default function BudgetScreen() {
 
         {/* No budget placeholder */}
         {!budget && !editing && (
-          <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 32, alignItems: 'center', borderWidth: 1, borderColor: theme.border, borderStyle: 'dashed' }}>
+          <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 32, alignItems: 'center', borderWidth: 1, borderColor: theme.border, borderStyle: 'dashed', marginBottom: 20 }}>
             <Target size={40} color={theme.primary} style={{ marginBottom: 12 }} />
             <Text style={{ fontSize: 16, fontWeight: '800', color: theme.ink, marginBottom: 8, textAlign: 'center' , fontFamily: 'FjallaOne_400Regular'}}>No budget set yet</Text>
             <Text style={{ fontSize: 13, color: theme.muted, textAlign: 'center', lineHeight: 20 , fontFamily: 'FjallaOne_400Regular'}}>
@@ -299,7 +351,77 @@ export default function BudgetScreen() {
             </Text>
           </View>
         )}
+
+        {/* Category Budgets */}
+        <View style={{ marginTop: 20 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <Text style={{ fontSize: 15, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>Category Limits</Text>
+            <TouchableOpacity onPress={() => setShowCatModal(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: theme.primary + '18', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 12 }}>
+              <Plus size={14} color={theme.primary} />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>Add Limit</Text>
+            </TouchableOpacity>
+          </View>
+
+          {catBudgets.length === 0 ? (
+            <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 18, borderWidth: 1, borderColor: theme.border }}>
+              <Text style={{ fontSize: 12, color: theme.muted, textAlign: 'center' }}>No per-category limits set for this cycle.</Text>
+            </View>
+          ) : (
+            catBudgets.map((cb) => {
+              const p = cb.limit > 0 ? Math.min(1, cb.spent / cb.limit) : 0;
+              const barColor = p >= 1 ? theme.danger : p >= 0.8 ? theme.warning : cb.color;
+              return (
+                <View key={cb.id} style={{ backgroundColor: theme.card, borderRadius: 16, padding: 14, marginBottom: 10, borderWidth: 1, borderColor: theme.border }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '800', color: theme.ink }}>{cb.categoryName}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: p >= 1 ? theme.danger : theme.ink }}>
+                        ₹{cb.spent.toLocaleString('en-IN')} / ₹{cb.limit.toLocaleString('en-IN')}
+                      </Text>
+                      <TouchableOpacity onPress={() => deleteCategoryBudget(cb.id)}>
+                        <Trash2 size={14} color={theme.muted} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <View style={{ height: 6, backgroundColor: theme.surface, borderRadius: 3, overflow: 'hidden' }}>
+                    <View style={{ height: '100%', width: `${Math.round(p * 100)}%`, backgroundColor: barColor, borderRadius: 3 }} />
+                  </View>
+                </View>
+              );
+            })
+          )}
+        </View>
       </ScrollView>
+
+      <Modal visible={showCatModal} transparent animationType="slide">
+        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={{ backgroundColor: theme.elevated, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={{ fontSize: 18, fontWeight: '800', color: theme.ink }}>Set Category Limit</Text>
+              <TouchableOpacity onPress={() => setShowCatModal(false)}><X size={20} color={theme.muted} /></TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+              {expenseCats.map((c) => (
+                <TouchableOpacity key={c.id} onPress={() => setSelectedCatId(c.id)}
+                  style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, borderWidth: 1, backgroundColor: selectedCatId === c.id ? theme.primary : theme.surface, borderColor: selectedCatId === c.id ? theme.primary : theme.border }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: selectedCatId === c.id ? '#fff' : theme.ink }}>{c.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={{ backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 14, padding: 14, color: theme.ink, fontSize: 18, marginBottom: 16 }}
+              placeholder="Monthly Limit (₹)"
+              placeholderTextColor={theme.muted}
+              keyboardType="numeric"
+              value={catLimitStr}
+              onChangeText={setCatLimitStr}
+            />
+            <TouchableOpacity onPress={saveCategoryBudget} style={{ backgroundColor: theme.primary, padding: 15, borderRadius: 14, alignItems: 'center' }}>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Save Limit</Text>
+            </TouchableOpacity>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

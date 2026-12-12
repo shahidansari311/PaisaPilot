@@ -1,12 +1,13 @@
 import { View, Text, TouchableOpacity, Modal, Animated } from 'react-native';
 import { useAlertStore } from '../store/useAlertStore';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
+import { Typography } from '../constants/Colors';
 import { useEffect, useRef } from 'react';
 
 export default function CustomAlert() {
   const { visible, title, message, buttons, hideAlert } = useAlertStore();
-  const { isDark } = useThemeStore();
-  const accentColor = '#8B5CF6';
+  const { theme, isDark } = useAppTheme();
+  const accentColor = theme.primary;
   
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.95)).current;
@@ -25,12 +26,12 @@ export default function CustomAlert() {
     }
   }, [visible]);
 
-  const bg = isDark ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.3)';
-  const card = isDark ? '#1E293B' : '#FFFFFF';
-  const ink = isDark ? '#F8FAFC' : '#0F172A';
-  const muted = isDark ? '#94A3B8' : '#64748B';
-  const border = isDark ? '#334155' : '#E2E8F0';
-  const danger = '#F43F5E';
+  const bg = isDark ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.35)';
+  const card = theme.elevated;
+  const ink = theme.ink;
+  const muted = theme.muted;
+  const border = theme.border;
+  const danger = theme.danger;
 
   const handlePress = (onPress?: () => void) => {
     hideAlert();
@@ -40,12 +41,12 @@ export default function CustomAlert() {
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={hideAlert}>
       <Animated.View style={{ flex: 1, backgroundColor: bg, justifyContent: 'center', alignItems: 'center', padding: 20, opacity: fadeAnim }}>
-        <Animated.View style={{ backgroundColor: card, borderRadius: 16, width: '100%', maxWidth: 320, overflow: 'hidden', transform: [{ scale: scaleAnim }], elevation: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } }}>
+        <Animated.View style={{ backgroundColor: card, borderRadius: 20, width: '100%', maxWidth: 320, overflow: 'hidden', borderWidth: 1, borderColor: border, transform: [{ scale: scaleAnim }], elevation: isDark ? 0 : 10, shadowColor: '#000', shadowOpacity: isDark ? 0 : 0.2, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } }}>
           
           <View style={{ padding: 20, alignItems: 'center' }}>
-            <Text style={{ fontSize: 18, fontWeight: '900', color: ink, marginBottom: 8, textAlign: 'center' }}>{title}</Text>
+            <Text style={{ fontSize: 18, fontWeight: '700', color: ink, marginBottom: 8, textAlign: 'center', fontFamily: Typography.bodyBold }}>{title}</Text>
             {!!message && (
-              <Text style={{ fontSize: 13, color: muted, textAlign: 'center', lineHeight: 20 }}>{message}</Text>
+              <Text style={{ fontSize: 13, color: muted, textAlign: 'center', lineHeight: 20, fontFamily: Typography.body }}>{message}</Text>
             )}
           </View>
 
@@ -55,12 +56,11 @@ export default function CustomAlert() {
               const isDestructive = btn.style === 'destructive';
               const isCancel = btn.style === 'cancel';
               const textColor = isDestructive ? danger : isCancel ? muted : accentColor;
-              const fontWeight = isCancel ? '600' : '800';
 
               return (
                 <TouchableOpacity key={idx} activeOpacity={0.7} onPress={() => handlePress(btn.onPress)}
                   style={{ flex: buttons.length > 2 ? 0 : 1, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', borderRightWidth: (buttons.length <= 2 && !isLast) ? 1 : 0, borderRightColor: border, borderBottomWidth: (buttons.length > 2 && !isLast) ? 1 : 0, borderBottomColor: border }}>
-                  <Text style={{ fontSize: 14, fontWeight: fontWeight, color: textColor }}>{btn.text}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: isCancel ? '600' : '700', color: textColor, fontFamily: isCancel ? Typography.bodySemiBold : Typography.bodyBold }}>{btn.text}</Text>
                 </TouchableOpacity>
               );
             })}

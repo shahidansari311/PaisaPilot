@@ -1,17 +1,19 @@
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { router, useFocusEffect } from 'expo-router';
 import { ArrowLeft, Trophy, Star, Target, Flame, Medal, Award } from 'lucide-react-native';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState, useCallback } from 'react';
 import { Colors } from '../constants/Colors';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { getMonthRange } from '../utils/dateUtils';
 
 type Badge = { id: string; title: string; description: string; icon: any; unlocked: boolean; color: string; };
 
 export default function Achievements() {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
+  const { monthStartDay, loadSettings, loaded: settingsLoaded } = useSettingsStore();
   const [badges, setBadges] = useState<Badge[]>([
     { id: '1', title: 'First Steps',   description: 'Logged your first transaction',       icon: Star,   unlocked: false, color: '#F59E0B' },
     { id: '2', title: 'Saver',         description: 'Expenses below income this month',    icon: Target, unlocked: false, color: '#10B981' },
@@ -21,7 +23,10 @@ export default function Achievements() {
     { id: '6', title: 'Millionaire',   description: 'Reached ₹10,00,000 balance',          icon: Trophy, unlocked: false, color: '#EAB308' },
   ]);
 
-  useFocusEffect(useCallback(() => { loadAchievements(); }, []));
+  useFocusEffect(useCallback(() => {
+    if (!settingsLoaded) loadSettings(db);
+    else loadAchievements();
+  }, [settingsLoaded, monthStartDay]));
 
   const loadAchievements = async () => {
     try {
@@ -33,10 +38,10 @@ export default function Achievements() {
       b[0].unlocked = txCount > 0;
       b[2].unlocked = txCount >= 7;
 
-      // Saver
-      const month = new Date().toISOString().substring(0, 7);
-      const incObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='income' AND strftime('%Y-%m', date) = ?", [month]);
-      const expObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='expense' AND strftime('%Y-%m', date) = ?", [month]);
+      // Saver (cycle-aware)
+      const { start, end } = getMonthRange(new Date(), monthStartDay);
+      const incObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='income' AND date >= ? AND date < ?", [start, end]);
+      const expObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='expense' AND date >= ? AND date < ?", [start, end]);
       const inc = incObj?.t || 0;
       const exp = expObj?.t || 0;
       b[1].unlocked = (inc > 0 && exp < inc);

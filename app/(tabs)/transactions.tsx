@@ -1,16 +1,17 @@
-import { View, Text, TouchableOpacity, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, FlatList, TextInput } from 'react-native';
 import { CustomAlert as Alert } from '../../utils/alert';
-import { useThemeStore } from '../../store/useThemeStore';
+import { useAppTheme } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Transaction } from '../../types/database';
 import { Link, router, useFocusEffect } from 'expo-router';
-import { Plus, ReceiptText, Coffee, Car, ShoppingBag, Book, Heart, FileText, Smile, MoreHorizontal, Briefcase, Laptop, Gift, CircleDashed, ChevronLeft, ChevronRight, Smartphone, CreditCard } from 'lucide-react-native';
+import { Plus, ReceiptText, Coffee, Car, ShoppingBag, Book, Heart, FileText, Smile, MoreHorizontal, Briefcase, Laptop, Gift, CircleDashed, ChevronLeft, ChevronRight, Smartphone, CreditCard, Search, X } from 'lucide-react-native';
 import { Colors, Gradients } from '../../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ReportView } from '../../components/report/ReportView';
 import { getMonthRange, getDisplayMonth, addMonths } from '../../utils/dateUtils';
 import { useSettingsStore } from '../../store/useSettingsStore';
+import { animateLayout } from '../../utils/animations';
 
 const IconMap: Record<string, any> = {
   coffee: Coffee, car: Car, bag: ShoppingBag, book: Book, heart: Heart, 
@@ -21,11 +22,13 @@ const IconMap: Record<string, any> = {
 type TxWithCategory = Transaction & { categoryName?: string; categoryIcon?: string; categoryColor?: string; };
 
 export default function Transactions() {
-  const isDark = useThemeStore((state) => state.isDark);
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [transactions, setTransactions] = useState<TxWithCategory[]>([]);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<'list' | 'report'>('list');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const { monthStartDay, loadSettings, loaded: settingsLoaded } = useSettingsStore();
 
   useFocusEffect(
@@ -79,14 +82,25 @@ export default function Transactions() {
     );
   };
 
-  const theme = isDark ? Colors.dark : Colors.light;
-  
   const now = new Date();
   const { start: viewStart } = getMonthRange(currentDate, monthStartDay);
   const { start: currentStart } = getMonthRange(now, monthStartDay);
   const isCurrentMonth = viewStart === currentStart;
 
-  const renderItem = ({ item }: { item: TxWithCategory }) => {
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        (tx.note || '').toLowerCase().includes(q) ||
+        (tx.categoryName || '').toLowerCase().includes(q) ||
+        String(tx.amount).includes(q)
+      );
+    });
+  }, [transactions, searchQuery, typeFilter]);
+
+  const renderItem = useCallback(({ item }: { item: TxWithCategory }) => {
     const isExp = item.type === 'expense';
     const amountColor = isExp ? theme.danger : theme.success;
     
@@ -108,7 +122,7 @@ export default function Transactions() {
           borderRadius: 24,
           borderWidth: 1,
           borderColor: theme.border,
-          shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 8, elevation: 2
+          shadowColor: '#1E1B4B', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 2
         }}
       >
         <View style={{
@@ -142,13 +156,13 @@ export default function Transactions() {
         </View>
       </TouchableOpacity>
     );
-  };
+  }, [theme]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       {/* Header */}
       <LinearGradient
-        colors={theme.primaryGradient}
+        colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={{
@@ -184,13 +198,13 @@ export default function Transactions() {
 
         <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 24, padding: 4, marginTop: 24 }}>
           <TouchableOpacity 
-            onPress={() => setViewMode('list')}
+            onPress={() => { animateLayout(); setViewMode('list'); }}
             activeOpacity={0.8}
             style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: viewMode === 'list' ? 'rgba(255,255,255,0.25)' : 'transparent', borderRadius: 20 }}>
             <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF', fontFamily: 'FjallaOne_400Regular' }}>List</Text>
           </TouchableOpacity>
           <TouchableOpacity 
-            onPress={() => setViewMode('report')}
+            onPress={() => { animateLayout(); setViewMode('report'); }}
             activeOpacity={0.8}
             style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: viewMode === 'report' ? 'rgba(255,255,255,0.25)' : 'transparent', borderRadius: 20 }}>
             <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF', fontFamily: 'FjallaOne_400Regular' }}>Report</Text>
@@ -201,11 +215,39 @@ export default function Transactions() {
       {/* Content Area */}
       {viewMode === 'list' ? (
         <View style={{ flex: 1, marginHorizontal: 20, marginTop: 10 }}>
+          {/* Search & Type Filter */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 12, marginTop: 6, marginBottom: 10 }}>
+            <Search size={16} color={theme.muted} />
+            <TextInput
+              style={{ flex: 1, paddingVertical: 10, paddingHorizontal: 8, color: theme.ink, fontSize: 14, fontFamily: 'Inter_400Regular' }}
+              placeholder="Search note, category, or amount..."
+              placeholderTextColor={theme.muted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            {!!searchQuery && (
+              <TouchableOpacity onPress={() => setSearchQuery('')}>
+                <X size={16} color={theme.muted} />
+              </TouchableOpacity>
+            )}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+            {(['all', 'expense', 'income'] as const).map((t) => (
+              <TouchableOpacity key={t} onPress={() => { animateLayout(); setTypeFilter(t); }}
+                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, backgroundColor: typeFilter === t ? theme.primary : theme.card, borderColor: typeFilter === t ? theme.primary : theme.border }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: typeFilter === t ? '#fff' : theme.muted, textTransform: 'capitalize', fontFamily: 'Inter_600SemiBold' }}>{t}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <FlatList
-            data={transactions}
+            data={filteredTransactions}
             renderItem={renderItem}
             showsVerticalScrollIndicator={false}
             keyExtractor={(item) => item.id}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            removeClippedSubviews
             contentContainerStyle={{ paddingBottom: 24, paddingTop: 10 }}
             ListEmptyComponent={
               <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 100, paddingHorizontal: 40 }}>

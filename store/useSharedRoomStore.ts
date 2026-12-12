@@ -31,6 +31,7 @@ interface SharedRoomState {
   getRoomByCode: (roomCode: string) => LocalSharedRoom | undefined;
   setCachedRoom: (roomCode: string, data: SharedRoomCache) => Promise<void>;
   getCachedRoom: (roomCode: string) => SharedRoomCache | undefined;
+  reset: () => void;
 }
 
 export const useSharedRoomStore = create<SharedRoomState>((set, get) => ({
@@ -99,5 +100,9 @@ export const useSharedRoomStore = create<SharedRoomState>((set, get) => ({
 
   getCachedRoom: (roomCode: string) => {
     return get().cachedRoomData[roomCode];
+  },
+
+  reset: () => {
+    set({ rooms: [], cachedRoomData: {}, loaded: true });
   },
 }));

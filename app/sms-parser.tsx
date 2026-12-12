@@ -1,88 +1,64 @@
 import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { ArrowLeft, Check, MessageSquare, RefreshCw } from 'lucide-react-native';
 import { Colors, Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
-import { guessCategoryId } from '../utils/autoCategorize';
-
-interface ParsedTx {
-  amount: number;
-  type: 'income' | 'expense';
-  note: string;
-}
-
-function parseSMSText(text: string): ParsedTx | null {
-  if (!text.trim()) return null;
-
-  // Extract amount
-  const amountMatch = text.match(/(?:INR|Rs\.?|₹)\s*([\d,]+\.?\d*)/i);
-  if (!amountMatch) return null;
-  const amount = parseFloat(amountMatch[1].replace(/,/g, ''));
-  if (!amount || amount <= 0) return null;
-
-  // Determine type
-  let type: 'income' | 'expense' = 'expense';
-  if (/credited|received|refund|deposited|cashback|added/i.test(text)) type = 'income';
-  else if (/debited|spent|paid|deducted|withdrawn|purchase/i.test(text)) type = 'expense';
-
-  // Extract merchant / description
-  let note = '';
-  const merchantPatterns = [
-    /(?:at|to|for|via)\s+([A-Za-z0-9 &\-_.]+?)(?:\s+on|\s+ref|\s+txn|\s+UPI|\s*\.|\s*$)/i,
-    /(?:merchant|payee)[:.\s]+([A-Za-z0-9 &\-_]+)/i,
-  ];
-  for (const p of merchantPatterns) {
-    const m = text.match(p);
-    if (m?.[1]) { note = m[1].trim().replace(/\s+/g, ' '); break; }
-  }
-  if (!note) note = type === 'income' ? 'SMS Income' : 'SMS Expense';
-
-  return { amount, type, note };
-}
+import { parseSMSBatch, ParsedSmsTransaction } from '../utils/smsParser';
+import { formatLocalTimestamp } from '../utils/dateUtils';
 
 export default function SmsParser() {
-  const isDark = useThemeStore((state) => state.isDark);
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [smsText, setSmsText] = useState('');
-  const [parsed, setParsed] = useState<ParsedTx | null>(null);
+  const [parsedList, setParsedList] = useState<ParsedSmsTransaction[]>([]);
   const [saved, setSaved] = useState(false);
-  const theme = isDark ? Colors.dark : Colors.light;
   const handleParse = () => {
     if (!smsText.trim()) { Alert.alert('Oops!', 'Please paste an SMS first.'); return; }
-    const result = parseSMSText(smsText);
-    if (!result) {
+    const results = parseSMSBatch(smsText);
+    if (results.length === 0) {
       Alert.alert('Could Not Read SMS', 'Please make sure the SMS contains an amount like "INR 450" or "₹450".');
       return;
     }
-    setParsed(result);
+    setParsedList(results);
     setSaved(false);
   };
 
   const handleSave = async () => {
-    if (!parsed) return;
+    if (parsedList.length === 0) return;
     try {
-      const id = 'tx-sms-' + Date.now();
-      const now = new Date().toISOString();
-      const categoryId = guessCategoryId(parsed.note, parsed.type);
-      
-      await db.runAsync(
-        `INSERT INTO transactions (id, accountId, categoryId, amount, type, date, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, 'default-wallet', categoryId, parsed.amount, parsed.type, now, parsed.note, now]
-      );
+      const now = new Date();
+      const localDate = formatLocalTimestamp(now);
+      const createdAt = now.toISOString();
+
+      await db.withTransactionAsync(async () => {
+        for (let i = 0; i < parsedList.length; i++) {
+          const item = parsedList[i];
+          const id = `tx-sms-${Date.now()}-${i}`;
+          await db.runAsync(
+            `INSERT INTO transactions (id, accountId, categoryId, amount, type, date, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, 'default-wallet', item.categoryId, item.amount, item.type, localDate, item.note, createdAt]
+          );
+        }
+      });
       setSaved(true);
-      Alert.alert('Saved! ✅', `We recorded your ${parsed.type} of ₹${parsed.amount} for "${parsed.note}".`);
+      const msg =
+        parsedList.length === 1
+          ? `We recorded your ${parsedList[0].type} of ₹${parsedList[0].amount} for "${parsedList[0].note}".`
+          : `Saved ${parsedList.length} SMS transactions!`;
+      Alert.alert('Saved! ✅', msg);
     } catch (e) {
       console.error(e);
       Alert.alert('Oops!', 'We could not save the transaction. Please try again.');
     }
   };
 
-  const handleReset = () => { setSmsText(''); setParsed(null); setSaved(false); };
+  const handleReset = () => { setSmsText(''); setParsedList([]); setSaved(false); };
 
+  const parsed = parsedList[0] || null;
   const txColor = parsed?.type === 'expense' ? theme.danger : theme.success;
 
   return (
@@ -115,11 +91,11 @@ export default function SmsParser() {
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 16, overflow: 'hidden' }}>
           <TextInput
             style={{ padding: 14, color: theme.ink, fontSize: 13, minHeight: 100, textAlignVertical: 'top', lineHeight: 20, fontWeight: '500' }}
-            placeholder={'e.g. Your A/c XX1234 is debited by INR 450.00 on 19-07-2026 at ZOMATO UPI Ref:123456789'}
+            placeholder={'Paste one or multiple bank SMS messages (separated by blank lines)\ne.g. Your A/c XX1234 is debited by INR 450.00 at ZOMATO'}
             placeholderTextColor={theme.muted}
             multiline
             value={smsText}
-            onChangeText={(t) => { setSmsText(t); setParsed(null); setSaved(false); }}
+            onChangeText={(t) => { setSmsText(t); setParsedList([]); setSaved(false); }}
           />
         </View>
 
@@ -143,31 +119,38 @@ export default function SmsParser() {
           </TouchableOpacity>
         </View>
 
-        {/* Parsed result card */}
-        {parsed && (
+        {/* Parsed result card(s) */}
+        {parsedList.length > 0 && (
           <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 2, borderColor: txColor + '50', overflow: 'hidden', marginBottom: 16 }}>
             <View style={{ height: 4, backgroundColor: txColor }} />
             <View style={{ padding: 14 }}>
               <Text style={{ fontSize: 10, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 12 , fontFamily: 'FjallaOne_400Regular'}}>
-                {saved ? '✅ Saved!' : 'Detected Transaction'}
+                {saved ? '✅ Saved!' : `Detected ${parsedList.length} Transaction${parsedList.length > 1 ? 's' : ''}`}
               </Text>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: theme.ink, marginBottom: 4 , fontFamily: 'FjallaOne_400Regular'}}>{parsed.note}</Text>
-                  <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, backgroundColor: txColor + '20', alignSelf: 'flex-start' }}>
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: txColor, textTransform: 'capitalize' , fontFamily: 'FjallaOne_400Regular'}}>{parsed.type}</Text>
+              {parsedList.map((item, idx) => {
+                const itemColor = item.type === 'expense' ? theme.danger : theme.success;
+                return (
+                  <View key={idx} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, paddingBottom: idx < parsedList.length - 1 ? 10 : 0, borderBottomWidth: idx < parsedList.length - 1 ? 1 : 0, borderBottomColor: theme.border }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: theme.ink, marginBottom: 4 , fontFamily: 'FjallaOne_400Regular'}}>{item.note}</Text>
+                      <View style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 16, backgroundColor: itemColor + '20', alignSelf: 'flex-start' }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: itemColor, textTransform: 'capitalize' , fontFamily: 'FjallaOne_400Regular'}}>{item.type}</Text>
+                      </View>
+                    </View>
+                    <Text style={{ fontSize: 20, fontWeight: '900', color: itemColor, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}>
+                      {item.type === 'expense' ? '−' : '+'}₹{item.amount.toLocaleString('en-IN')}
+                    </Text>
                   </View>
-                </View>
-                <Text style={{ fontSize: 20, fontWeight: '900', color: txColor, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}>
-                  {parsed.type === 'expense' ? '−' : '+'}₹{parsed.amount.toLocaleString('en-IN')}
-                </Text>
-              </View>
+                );
+              })}
 
               {!saved && (
                 <TouchableOpacity onPress={handleSave} activeOpacity={0.85}
                   style={{ backgroundColor: txColor, padding: 12, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                   <Check size={16} color="#fff" strokeWidth={3} />
-                  <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14 , fontFamily: 'FjallaOne_400Regular'}}>Save Transaction</Text>
+                  <Text style={{ color: '#fff', fontWeight: '900', fontSize: 14 , fontFamily: 'FjallaOne_400Regular'}}>
+                    {parsedList.length > 1 ? `Save All (${parsedList.length})` : 'Save Transaction'}
+                  </Text>
                 </TouchableOpacity>
               )}
 

@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { useFocusEffect, router } from 'expo-router';
@@ -28,7 +28,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
 
 export default function CalendarScreen() {
-  const isDark = useThemeStore((s) => s.isDark);
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
 
   const today = new Date();
@@ -37,8 +37,6 @@ export default function CalendarScreen() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [monthData, setMonthData] = useState<Record<string, DayData>>({});
   const [dayTransactions, setDayTransactions] = useState<DayTransaction[]>([]);
-
-  const theme = isDark ? Colors.dark : Colors.light;
 
   useFocusEffect(useCallback(() => {
     loadMonthData(viewYear, viewMonth);

@@ -4,6 +4,8 @@ import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Gradients } from '../../constants/Colors';
 
+import { useAppTheme } from '../../store/useThemeStore';
+
 interface Props {
   levelData: { level: number; rank: string };
   colors: {
@@ -16,11 +18,20 @@ interface Props {
 }
 
 export function DashboardAchievements({ levelData, colors }: Props) {
+  const { isDark } = useAppTheme();
   return (
     <TouchableOpacity 
       onPress={() => router.push('/achievements')} 
       activeOpacity={0.8}
-      style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.border,
+          shadowOpacity: isDark ? 0 : 0.15,
+          elevation: isDark ? 0 : 4,
+        },
+      ]}
     >
       <LinearGradient
         colors={colors.warningGradient}

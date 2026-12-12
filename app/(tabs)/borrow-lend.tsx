@@ -1,19 +1,20 @@
 import { View, Text, TouchableOpacity, ScrollView, Linking } from 'react-native';
 import { CustomAlert as Alert } from '../../utils/alert';
-import { useThemeStore } from '../../store/useThemeStore';
+import { useAppTheme } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import { BorrowRecord, LendRecord } from '../../types/database';
-import { Plus, HandCoins, Handshake, Clock, AlertTriangle, MessageCircle } from 'lucide-react-native';
+import { Plus, HandCoins, Handshake, Clock, AlertTriangle, MessageCircle, Smartphone } from 'lucide-react-native';
 import { Link, useFocusEffect, router } from 'expo-router';
-import { Colors, Gradients } from '../../constants/Colors';
+import { Gradients } from '../../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
+import { buildPhoneUpiUri, extractTenDigitMobile, normalizeWhatsAppPhone } from '../../utils/upi';
+import { animateLayout } from '../../utils/animations';
 
 const WA_GREEN = '#25D366';
 
 export default function BorrowLend() {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [activeTab, setActiveTab] = useState<'borrowed' | 'lent'>('borrowed');
   const [borrowRecords, setBorrowRecords] = useState<BorrowRecord[]>([]);
@@ -59,18 +60,45 @@ export default function BorrowLend() {
 
     // If phone is saved, open directly to their chat
     const phone = (record as any).phone;
-    let url: string;
-    if (phone && phone.length >= 10) {
-      const fullPhone = '91' + phone.replace(/\D/g, '');
-      url = `whatsapp://send?phone=${fullPhone}&text=${encodeURIComponent(message)}`;
-    } else {
-      url = `whatsapp://send?text=${encodeURIComponent(message)}`;
-    }
+    const fullPhone = normalizeWhatsAppPhone(phone);
+    const url = fullPhone
+      ? `whatsapp://send?phone=${fullPhone}&text=${encodeURIComponent(message)}`
+      : `whatsapp://send?text=${encodeURIComponent(message)}`;
 
     Linking.canOpenURL(url).then(supported => {
       if (supported) Linking.openURL(url);
       else Alert.alert('WhatsApp Missing', 'We could not find WhatsApp on your phone.');
     }).catch(console.error);
+  };
+
+  const payViaUpi = async (record: BorrowRecord) => {
+    const uri = buildPhoneUpiUri({
+      phone: (record as any).phone,
+      payeeName: record.person,
+      amount: record.amount,
+      note: `PaisaPilot settle with ${record.person}`,
+    });
+    if (!uri) return;
+    try {
+      const supported = await Linking.canOpenURL(uri);
+      if (!supported) {
+        Alert.alert('No UPI App Found', 'Install GPay, PhonePe, Paytm, or BHIM to pay via UPI.');
+        return;
+      }
+      await Linking.openURL(uri);
+      Alert.alert('Payment Completed?', `Mark ₹${record.amount.toLocaleString('en-IN')} to ${record.person} as settled?`, [
+        { text: 'Not Yet', style: 'cancel' },
+        {
+          text: 'Mark Settled',
+          onPress: async () => {
+            await db.runAsync("UPDATE borrow_records SET amount = 0, status = 'settled' WHERE id = ?", [record.id]);
+            loadRecords();
+          },
+        },
+      ]);
+    } catch {
+      Alert.alert('Error', 'Could not launch UPI app.');
+    }
   };
 
   const totalBorrowed = borrowRecords.filter(r => r.status === 'pending').reduce((s, r) => s + r.amount, 0);
@@ -83,7 +111,7 @@ export default function BorrowLend() {
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       {/* HEADER */}
       <LinearGradient
-        colors={theme.primaryGradient}
+        colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={{
@@ -124,7 +152,7 @@ export default function BorrowLend() {
           const tabColor = tab === 'borrowed' ? theme.danger : theme.success;
           const isActive = activeTab === tab;
           return (
-            <TouchableOpacity key={tab} onPress={() => setActiveTab(tab)} activeOpacity={0.8}
+            <TouchableOpacity key={tab} onPress={() => { animateLayout(); setActiveTab(tab); }} activeOpacity={0.8}
               style={{ flex: 1, paddingVertical: 12, borderRadius: 14, alignItems: 'center', backgroundColor: isActive ? theme.card : 'transparent', elevation: isActive ? 2 : 0 }}>
               <Text style={{ fontSize: 14, fontWeight: '800', color: isActive ? tabColor : theme.muted, textTransform: 'uppercase' , fontFamily: 'FjallaOne_400Regular'}}>
                 {tab === 'borrowed' ? 'I Borrowed' : 'I Lent'}
@@ -155,7 +183,8 @@ export default function BorrowLend() {
             const isUrgent = daysLeft >= 0 && daysLeft <= 3;
             const urgColor = isOverdue ? theme.danger : isUrgent ? theme.warning : activeAccent;
             const isPending = record.status === 'pending';
-            const hasPhone = !!(record as any).phone;
+            const validMobile = extractTenDigitMobile((record as any).phone);
+            const hasPhone = Boolean((record as any).phone);
 
             return (
               <TouchableOpacity key={record.id}
@@ -213,14 +242,23 @@ export default function BorrowLend() {
                     </View>
                   )}
 
-                  {/* WhatsApp button */}
-                  <TouchableOpacity onPress={() => sendWhatsApp(record, activeTab)} activeOpacity={0.75}
-                    style={{ backgroundColor: WA_GREEN + '15', paddingVertical: 11, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: WA_GREEN + '30' }}>
-                    <MessageCircle size={17} color={WA_GREEN} />
-                    <Text style={{ color: WA_GREEN, fontWeight: '800', fontSize: 14 , fontFamily: 'FjallaOne_400Regular'}}>
-                      {hasPhone ? 'Open Chat Directly' : 'Send via WhatsApp'}
-                    </Text>
-                  </TouchableOpacity>
+                  {/* Action buttons */}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TouchableOpacity onPress={() => sendWhatsApp(record, activeTab)} activeOpacity={0.75}
+                      style={{ flex: 1, backgroundColor: WA_GREEN + '15', paddingVertical: 11, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: WA_GREEN + '30' }}>
+                      <MessageCircle size={17} color={WA_GREEN} />
+                      <Text style={{ color: WA_GREEN, fontWeight: '800', fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>
+                        {hasPhone ? 'WhatsApp Chat' : 'WhatsApp'}
+                      </Text>
+                    </TouchableOpacity>
+                    {activeTab === 'borrowed' && isPending && validMobile && (
+                      <TouchableOpacity onPress={() => payViaUpi(record as BorrowRecord)} activeOpacity={0.75}
+                        style={{ backgroundColor: theme.primary + '18', paddingHorizontal: 14, paddingVertical: 11, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: theme.primary + '35' }}>
+                        <Smartphone size={16} color={theme.primary} />
+                        <Text style={{ color: theme.primary, fontWeight: '800', fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>Pay UPI</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
                 </View>
               </TouchableOpacity>
             );

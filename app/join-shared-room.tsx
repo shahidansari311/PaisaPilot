@@ -1,9 +1,9 @@
   import { View, Text, TouchableOpacity, TextInput, ScrollView, ActivityIndicator, Share, KeyboardAvoidingView, Platform } from 'react-native';
   import { CustomAlert as Alert } from '../utils/alert';
-  import { router } from 'expo-router';
-  import { useThemeStore } from '../store/useThemeStore';
+  import { router, useLocalSearchParams } from 'expo-router';
+  import { useAppTheme } from '../store/useThemeStore';
   import { useSharedRoomStore } from '../store/useSharedRoomStore';
-  import { useState } from 'react';
+  import { useEffect, useState } from 'react';
   import { Shuffle, Cloud, Sparkles, ArrowLeft, Plus, LogIn, Share2 as ShareIcon } from 'lucide-react-native';
   import { supabase } from '../config/supabaseConfig';
   import { Colors, Gradients } from '../constants/Colors';
@@ -19,16 +19,23 @@
   }
 
   export default function JoinSharedRoom() {
-    const isDark = useThemeStore((state) => state.isDark);
-    const theme = isDark ? Colors.dark : Colors.light;
+    const { theme } = useAppTheme();
     const { addRoom } = useSharedRoomStore();
+    const params = useLocalSearchParams<{ code?: string }>();
 
-    const [mode, setMode] = useState<'choose' | 'create' | 'join'>('choose');
+    const [mode, setMode] = useState<'choose' | 'create' | 'join'>(params.code ? 'join' : 'choose');
     const [displayName, setDisplayName] = useState('');
     const [roomName, setRoomName] = useState('');
-    const [roomCode, setRoomCode] = useState('');
+    const [roomCode, setRoomCode] = useState((params.code || '').toUpperCase().slice(0, 8));
     const [loading, setLoading] = useState(false);
     const [createdCode, setCreatedCode] = useState<string | null>(null);
+
+    useEffect(() => {
+      if (params.code) {
+        setMode('join');
+        setRoomCode(params.code.toUpperCase().slice(0, 8));
+      }
+    }, [params.code]);
 
     const handleCreate = async () => {
       if (!displayName.trim()) { Alert.alert('Oops', 'Enter your display name'); return; }
@@ -151,7 +158,7 @@
       if (!createdCode) return;
       try {
         await Share.share({
-          message: `🏠 Join my shared expense room on PaisaPilot!\n\nRoom: ${roomName}\nCode: ${createdCode}\n\nDownload PaisaPilot and enter this code to start tracking our shared expenses!`,
+          message: `🏠 Join my shared expense room on PaisaPilot!\n\nRoom: ${roomName}\nCode: ${createdCode}\nDirect link: paisapilot://join-shared-room?code=${createdCode}\n\nDownload PaisaPilot and enter this code to start tracking our shared expenses!`,
         });
       } catch {}
     };

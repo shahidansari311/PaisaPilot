@@ -3,7 +3,9 @@ import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
 import { SQLiteDatabase } from 'expo-sqlite';
-import { Transaction } from '../types/database';
+import { LiveSplitExpense, LiveSplitMember, Transaction } from '../types/database';
+import { calculateGroupSettlements } from './splitCalculator';
+import { formatMoney } from './currency';
 
 export const exportTransactionsCSV = async (db: SQLiteDatabase, monthPrefix?: string) => {
   try {
@@ -243,6 +245,98 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
     await shareFile(uri, 'application/pdf', 'com.adobe.pdf', 'PaisaPilot Split Report');
   } catch (error) {
     console.error('Group PDF Export failed:', error);
+    throw error;
+  }
+};
+
+export const exportLiveGroupPDF = async (
+  groupName: string,
+  participants: LiveSplitMember[],
+  expenses: LiveSplitExpense[],
+  currencyCode: string = 'INR'
+) => {
+  try {
+    const sharesMap: Record<string, { participantId: string; owedAmount: number }[]> = {};
+    let expenseDetailsHTML = '';
+
+    for (const exp of expenses) {
+      const included = exp.split_between_ids || [];
+      const perHead = included.length > 0 ? Number(exp.total_amount) / included.length : 0;
+      sharesMap[exp.id] = included.map((pid) => ({ participantId: pid, owedAmount: perHead }));
+
+      const payerName = participants.find((p) => p.id === exp.paid_by_member_id)?.name || 'Unknown';
+      const includedNames = included
+        .map((pid) => participants.find((p) => p.id === pid)?.name || 'Unknown')
+        .join(', ');
+
+      expenseDetailsHTML += `
+        <div style="border-bottom: 1px solid #e2e8f0; padding: 12px 0;">
+          <div style="display: flex; justify-content: space-between; align-items: baseline;">
+            <h3 style="margin: 0 0 4px 0; color: #0f172a;">${exp.description}</h3>
+            <h3 style="margin: 0; color: #8b5cf6;">${formatMoney(Number(exp.total_amount), currencyCode, 2)}</h3>
+          </div>
+          <p style="margin: 0 0 4px 0; font-size: 13px; color: #64748b;">Paid by <strong>${payerName}</strong></p>
+          <p style="margin: 0; font-size: 13px; color: #64748b;">Split between: ${includedNames}</p>
+        </div>
+      `;
+    }
+
+    const settlements = calculateGroupSettlements(
+      participants.map((p) => ({ id: p.id, name: p.name })),
+      expenses.map((e) => ({
+        id: e.id,
+        paidBy: e.paid_by_member_id,
+        totalAmount: Number(e.total_amount),
+      })),
+      sharesMap,
+      true
+    );
+
+    let settlementsHTML = settlements
+      .map(
+        (s) => `
+        <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9;">
+          <span style="color: #0f172a;"><strong>${s.from}</strong> owes <strong>${s.to}</strong></span>
+          <span style="color: #f43f5e; font-weight: bold;">${formatMoney(s.amount, currencyCode, 2)}</span>
+        </div>`
+      )
+      .join('');
+
+    if (!settlementsHTML) settlementsHTML = '<p style="color: #64748b;">All settled up! 🎉</p>';
+    if (!expenseDetailsHTML) expenseDetailsHTML = '<p style="color: #64748b;">No expenses recorded yet.</p>';
+
+    const htmlContent = `
+      <html>
+        <head>
+          <style>
+            body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #0f172a; padding: 40px; }
+            h1 { color: #8b5cf6; margin-bottom: 5px; }
+            .section { margin-top: 30px; }
+            h2 { font-size: 18px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-bottom: 16px; }
+          </style>
+        </head>
+        <body>
+          <h1>${groupName} - Live Split Report</h1>
+          <p style="color: #64748b; margin-top: 0;">Generated on ${new Date().toLocaleString()}</p>
+          <div class="section">
+            <h2>Settlements (Who owes who)</h2>
+            <div style="background-color: #f8fafc; padding: 16px; border-radius: 12px; border: 1px solid #e2e8f0;">
+              ${settlementsHTML}
+            </div>
+          </div>
+          <div class="section">
+            <h2>Expense Breakdown</h2>
+            ${expenseDetailsHTML}
+          </div>
+          <p style="margin-top: 40px; font-size: 12px; color: #94a3b8; text-align: center;">Powered by PaisaPilot Live Splits</p>
+        </body>
+      </html>
+    `;
+
+    const { uri } = await Print.printToFileAsync({ html: htmlContent });
+    await shareFile(uri, 'application/pdf', 'com.adobe.pdf', `${groupName} Split Report`);
+  } catch (error) {
+    console.error('Live Group PDF Export failed:', error);
     throw error;
   }
 };

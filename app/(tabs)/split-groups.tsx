@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, ScrollView, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { CustomAlert as Alert } from '../../utils/alert';
-import { useThemeStore } from '../../store/useThemeStore';
+import { useAppTheme } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState, useEffect } from 'react';
 import { router, useFocusEffect } from 'expo-router';
@@ -12,8 +12,7 @@ import { Colors, Gradients } from '../../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export default function SplitGroups() {
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [groups, setGroups] = useState<SplitGroup[]>([]);
   const { rooms, loadRooms, loaded: sharedLoaded } = useSharedRoomStore();
@@ -76,7 +75,7 @@ export default function SplitGroups() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <LinearGradient
-        colors={theme.primaryGradient}
+        colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={{

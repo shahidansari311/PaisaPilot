@@ -2,8 +2,7 @@ import { Tabs } from 'expo-router';
 import { View, TouchableOpacity, Animated as RNAnimated, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, List, Repeat, Menu, Users } from 'lucide-react-native';
-import { useThemeStore } from '../../store/useThemeStore';
-import { Colors } from '../../constants/Colors';
+import { useAppTheme } from '../../store/useThemeStore';
 import { useEffect, useRef } from 'react';
 
 function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDark }: any) {
@@ -30,11 +29,9 @@ function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDar
   };
   const IconComponent = getIcon(routeName);
 
-  const activeBgColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)';
+  const activeBgColor = isDark ? 'rgba(167, 139, 250, 0.14)' : 'rgba(147, 51, 234, 0.08)';
 
-  const iconColor = isFocused 
-    ? (isDark ? '#FFFFFF' : '#111827') 
-    : (isDark ? '#6B7280' : '#9CA3AF');
+  const iconColor = isFocused ? theme.primary : theme.muted;
 
   return (
     <TouchableOpacity
@@ -78,7 +75,7 @@ function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDar
             width: 14,
             height: 4,
             borderRadius: 2,
-            backgroundColor: '#8CC63F',
+            backgroundColor: theme.primary,
             opacity: anim,
             transform: [{
               scaleX: anim.interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] })
@@ -91,23 +88,24 @@ function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDar
 }
 
 function CustomTabBar({ state, descriptors, navigation }: any) {
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
 
   return (
     <View style={{
-      paddingBottom: Platform.OS === 'ios' ? 32 : 16,
+      paddingBottom: Platform.OS === 'ios' ? Math.max(24, insets.bottom) : Math.max(14, insets.bottom),
       paddingTop: 8,
-      backgroundColor: isDark ? '#262629' : '#FFFFFF',
+      backgroundColor: theme.card,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-around',
-      shadowColor: isDark ? '#000' : '#9CA3AF',
+      shadowColor: '#000',
       shadowOffset: { width: 0, height: -8 },
-      shadowOpacity: isDark ? 0.4 : 0.15,
-      shadowRadius: 20,
-      elevation: 24,
+      shadowOpacity: isDark ? 0 : 0.08,
+      shadowRadius: 16,
+      elevation: isDark ? 0 : 16,
     }}>
       {state.routes.map((route: any, index: number) => {
         const { options } = descriptors[route.key];
@@ -162,8 +160,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
 }
 
 export default function TabLayout() {
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>

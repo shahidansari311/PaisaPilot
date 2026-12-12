@@ -1,11 +1,12 @@
 import { View, ScrollView } from 'react-native';
-import { useThemeStore } from '../../store/useThemeStore';
+import { useThemeStore, useAppTheme } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
 import { Transaction } from '../../types/database';
 import { useFocusEffect } from 'expo-router';
 import { useSharedRoomStore } from '../../store/useSharedRoomStore';
-import { getMonthKey, getMonthRange, addMonths } from '../../utils/dateUtils';
+import { getMonthRange, addMonths, formatLocalTimestamp } from '../../utils/dateUtils';
+import { getOrCarryOverMonthlyBudget } from '../../utils/budgetCycle';
 import { useSettingsStore } from '../../store/useSettingsStore';
 
 import { DashboardHeader } from '../../components/dashboard/DashboardHeader';
@@ -20,7 +21,8 @@ import { Colors } from '../../constants/Colors';
 
 
 export default function Dashboard() {
-  const { isDark, toggleTheme } = useThemeStore();
+  const { toggleTheme } = useThemeStore();
+  const { theme, isDark } = useAppTheme();
   const db = useSQLiteContext();
 
   const [userName, setUserName] = useState<string | null>(null);
@@ -60,7 +62,6 @@ export default function Dashboard() {
       setUserName(nameRow?.value || null);
 
       const { start, end } = getMonthRange(currentDate, monthStartDay);
-      const currentMonthKeyStr = `${new Date(start).getFullYear()}-${String(new Date(start).getMonth() + 1).padStart(2, '0')}`;
       
       const recent = await db.getAllAsync<Transaction>('SELECT * FROM transactions ORDER BY date DESC LIMIT 5');
       setRecentTransactions(recent);
@@ -87,17 +88,7 @@ export default function Dashboard() {
       let calcTodayExp = 0;
       const now = new Date();
       
-      const formatLocal = (d: Date) => {
-        const year = d.getFullYear();
-        const month = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        const hours = String(d.getHours()).padStart(2, '0');
-        const mins = String(d.getMinutes()).padStart(2, '0');
-        const secs = String(d.getSeconds()).padStart(2, '0');
-        return `${year}-${month}-${day}T${hours}:${mins}:${secs}`;
-      };
-      
-      if (formatLocal(now) >= start && formatLocal(now) < end) {
+      if (formatLocalTimestamp(now) >= start && formatLocalTimestamp(now) < end) {
         const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
         const todayExpRow = await db.getFirstAsync<{ total: number }>(`SELECT SUM(amount) as total FROM transactions WHERE type = 'expense' AND date LIKE ?`, [`${todayStr}%`]);
         calcTodayExp = todayExpRow?.total || 0;
@@ -110,8 +101,7 @@ export default function Dashboard() {
       setTodayExpense(calcTodayExp);
 
 
-      const budgetRow = await db.getFirstAsync<{ amount: number }>(
-        `SELECT amount FROM budgets WHERE period = 'monthly' AND (month = ? OR month IS NULL OR month = '') LIMIT 1`, [currentMonthKeyStr]);
+      const budgetRow = await getOrCarryOverMonthlyBudget(db, currentDate, monthStartDay, false);
       setBudgetAmount(budgetRow?.amount || 0);
 
       const bRec = await db.getAllAsync<{ amount: number }>("SELECT amount FROM borrow_records WHERE status = 'pending'");
@@ -148,8 +138,8 @@ export default function Dashboard() {
     } catch (e) { console.error('Dashboard load failed', e); }
   };
   
-  const bg = isDark ? Colors.dark.background : Colors.light.background;
-  const colors = isDark ? Colors.dark : Colors.light;
+  const bg = theme.background;
+  const colors = theme;
 
   const remaining = budgetAmount + income - expense;
   const pct = budgetAmount > 0 ? Math.min(1, expense / budgetAmount) : 0;

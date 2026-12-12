@@ -1,6 +1,6 @@
 import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, Check, User, Phone, IndianRupee, Calendar, FileText } from 'lucide-react-native';
 import { Colors, Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
+import { getLocalDateString, isValidYmdDate } from '../utils/dateUtils';
 
 const formSchema = z.object({
   type: z.enum(['borrowed', 'lent']),
@@ -21,18 +22,21 @@ const formSchema = z.object({
 type FormData = z.infer<typeof formSchema>;
 
 export default function AddBorrowLend() {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
 
   const { control, handleSubmit, watch, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(formSchema) as any,
-    defaultValues: { type: 'borrowed', amount: 0, dueDate: new Date().toISOString().split('T')[0] }
+    defaultValues: { type: 'borrowed', amount: 0, dueDate: getLocalDateString() }
   });
 
   const selectedType = watch('type');
 
   const onSubmit = async (data: FormData) => {
+    if (!isValidYmdDate(data.dueDate.trim())) {
+      Alert.alert('Invalid Date', 'Please enter a valid due date in YYYY-MM-DD format.');
+      return;
+    }
     try {
       const id = 'bl-' + Date.now();
       const date = new Date().toISOString();
@@ -40,7 +44,7 @@ export default function AddBorrowLend() {
       const cleanPhone = data.phone?.replace(/\D/g, '') || null;
       await db.runAsync(
         `INSERT INTO ${table} (id, person, phone, amount, dueDate, notes, status, createdAt) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-        [id, data.person, cleanPhone, data.amount, data.dueDate, data.notes || '', date]
+        [id, data.person.trim(), cleanPhone, data.amount, data.dueDate.trim(), data.notes || '', date]
       );
       router.back();
     } catch (e) {

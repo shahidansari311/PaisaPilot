@@ -1,16 +1,16 @@
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
-import { useThemeStore } from '../../store/useThemeStore';
+import { useAppTheme } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Modal } from 'react-native';
-import { Settings, Target, ChevronRight, User, CalendarDays, MessageSquare, CalendarClock } from 'lucide-react-native';
+import { Settings, Target, ChevronRight, User, CalendarDays, MessageSquare, CalendarClock, Wallet, Repeat, Camera } from 'lucide-react-native';
 import { Colors } from '../../constants/Colors';
 import { useSettingsStore } from '../../store/useSettingsStore';
 import { LinearGradient } from 'expo-linear-gradient';
 
 export default function MenuScreen() {
-  const isDark = useThemeStore((state) => state.isDark);
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [userName, setUserName] = useState('');
 
@@ -24,20 +24,22 @@ export default function MenuScreen() {
   const { monthStartDay, setMonthStartDay, loadSettings } = useSettingsStore();
   const [showDayPicker, setShowDayPicker] = useState(false);
 
-  const theme = isDark ? Colors.dark : Colors.light;
-
   const menuItems = [
-    { title: 'Monthly Budget', subtitle: 'Set budget & track spending', icon: <Target size={20} color={theme.primary} />, route: '/budget' },
+    { title: 'Monthly Budget', subtitle: 'Set budget & category limits', icon: <Target size={20} color={theme.primary} />, route: '/budget' },
+    { title: 'Savings Goals', subtitle: 'Track targets & milestones', icon: <Target size={20} color={theme.success} />, route: '/goals' },
+    { title: 'Accounts & Wallets', subtitle: 'Cash, Bank, UPI & Card balances', icon: <Wallet size={20} color={theme.primary} />, route: '/accounts' },
+    { title: 'Bills & Subscriptions', subtitle: 'Track recurring bills & dues', icon: <Repeat size={20} color={theme.warning} />, route: '/subscriptions' },
     { title: 'Calendar', subtitle: 'See spending day by day', icon: <CalendarDays size={20} color={theme.primary} />, route: '/calendar' },
     { title: 'SMS Parser', subtitle: 'Paste SMS to auto-add transactions', icon: <MessageSquare size={20} color={theme.primary} />, route: '/sms-parser' },
-    { title: 'Settings', subtitle: 'Theme, Export data & Preferences', icon: <Settings size={20} color={theme.primary} />, route: '/settings' },
+    { title: 'Receipt Scanner', subtitle: 'Capture bill & log expense', icon: <Camera size={20} color={theme.primary} />, route: '/receipt-ocr' },
+    { title: 'Settings', subtitle: 'Theme, Security, Export & Backup', icon: <Settings size={20} color={theme.primary} />, route: '/settings' },
   ];
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       {/* Header */}
       <LinearGradient
-        colors={theme.primaryGradient}
+        colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={{

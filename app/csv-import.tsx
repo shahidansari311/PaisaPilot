@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
-import { useThemeStore } from '../store/useThemeStore';
+import { useAppTheme } from '../store/useThemeStore';
 import { useState } from 'react';
 import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
@@ -9,10 +9,10 @@ import { File } from 'expo-file-system';
 import { useSQLiteContext } from 'expo-sqlite';
 import { ArrowLeft, UploadCloud, CheckCircle2 } from 'lucide-react-native';
 import { Colors } from '../constants/Colors';
+import { parseCSVRows } from '../utils/csvParser';
 
 export default function CSVImport() {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const db = useSQLiteContext();
   const [isProcessing, setIsProcessing] = useState(false);
   const [results, setResults] = useState<{ imported: number; failed: number } | null>(null);
@@ -29,49 +29,24 @@ export default function CSVImport() {
         Papa.parse(fileContent, {
           header: true, skipEmptyLines: true,
           complete: async (parseResult: any) => {
+            const { valid, failed: parseFailed } = parseCSVRows(parseResult.data || []);
             let imported = 0;
-            let failed = 0;
-            
-            for (const row of parseResult.data) {
-              try {
-                // Find date
-                const rawDate = row.Date || row.date || row.DATE;
-                const dateStr = rawDate ? new Date(rawDate).toISOString() : new Date().toISOString();
-                
-                // Find note
-                const note = row.Description || row.description || row.Narration || row.Note || 'Imported Transaction';
-                
-                // Find amount and type
-                let amount = 0;
-                let type = 'expense';
-                
-                if (row.Type || row.type || row.TYPE) {
-                   const t = String(row.Type || row.type || row.TYPE).toLowerCase();
-                   type = (t === 'income' || t === 'credit' || t === 'cr') ? 'income' : 'expense';
-                   const rawAmt = row['Amount (INR)'] || row.Amount || row.amount || row.AMOUNT;
-                   amount = Math.abs(parseFloat(String(rawAmt).replace(/[^0-9.-]+/g, '')) || 0);
-                } else if (row.Withdrawal || row.Debit) {
-                   type = 'expense';
-                   amount = Math.abs(parseFloat(String(row.Withdrawal || row.Debit).replace(/[^0-9.-]+/g, '')) || 0);
-                } else if (row.Deposit || row.Credit) {
-                   type = 'income';
-                   amount = Math.abs(parseFloat(String(row.Deposit || row.Credit).replace(/[^0-9.-]+/g, '')) || 0);
-                }
+            let failed = parseFailed;
 
-                if (amount > 0 && !isNaN(amount)) {
-                   const txId = `tx-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-                   const categoryId = type === 'expense' ? 'cat-other-exp' : 'cat-other-inc';
-                   await db.runAsync(
-                     'INSERT INTO transactions (id, accountId, categoryId, amount, type, date, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                     [txId, 'default-wallet', categoryId, amount, type, dateStr, note, new Date().toISOString()]
-                   );
-                   imported++;
-                } else {
-                   // Ignore empty rows
-                   if (Object.keys(row).some(k => row[k])) failed++;
+            await db.withTransactionAsync(async () => {
+              for (const row of valid) {
+                try {
+                  const txId = `tx-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+                  await db.runAsync(
+                    'INSERT INTO transactions (id, accountId, categoryId, amount, type, date, note, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    [txId, 'default-wallet', row.categoryId, row.amount, row.type, row.date, row.note, new Date().toISOString()]
+                  );
+                  imported++;
+                } catch {
+                  failed++;
                 }
-              } catch (e) { failed++; }
-            }
+              }
+            });
 
             try {
               if (imported > 0) {

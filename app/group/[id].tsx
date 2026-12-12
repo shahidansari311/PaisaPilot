@@ -3,26 +3,29 @@ import { CustomAlert as Alert } from '../../utils/alert';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, UserPlus, Receipt, Trash2, Edit2, Check, X, Users, ChevronDown, Share } from 'lucide-react-native';
 import { SplitGroup, SplitParticipant } from '../../types/database';
 import { exportSplitGroupPDF } from '../../utils/export';
 import { Colors } from '../../constants/Colors';
+import { calculateGroupSettlements, computeSharesForExpense, SplitType } from '../../utils/splitCalculator';
+import { SettleUpModal, PendingSettlement } from '../../components/SettleUpModal';
+import { useAppTheme } from '../../store/useThemeStore';
+import { animateLayout } from '../../utils/animations';
 
 type Expense = { id: string; paidBy: string; totalAmount: number; description: string; createdAt: string; };
 
 export default function GroupDetails() {
   const { id } = useLocalSearchParams();
-  const { isDark } = useThemeStore();
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   const accentColor = theme.primary;
   const db = useSQLiteContext();
   const [group, setGroup] = useState<SplitGroup | null>(null);
   const [participants, setParticipants] = useState<SplitParticipant[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [shares, setShares] = useState<Record<string, {participantId: string, owedAmount: number}[]>>({});
-  const [settlements, setSettlements] = useState<{from: string; to: string; amount: number}[]>([]);
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
+  const [simplifyDebts, setSimplifyDebts] = useState(true);
 
   // Modals & Forms
   const [isAddingUser, setIsAddingUser] = useState(false);
@@ -35,6 +38,9 @@ export default function GroupDetails() {
   const [expDesc, setExpDesc] = useState('');
   const [expPayerId, setExpPayerId] = useState('');
   const [includedMembers, setIncludedMembers] = useState<string[]>([]);
+  const [splitType, setSplitType] = useState<SplitType>('equal');
+  const [splitInputs, setSplitInputs] = useState<Record<string, string>>({});
+  const [settleModal, setSettleModal] = useState<{ visible: boolean; fromId?: string; toId?: string; amount?: number }>({ visible: false });
 
   useEffect(() => { if (id) loadData(); }, [id]);
 
@@ -49,54 +55,81 @@ export default function GroupDetails() {
       const exps = await db.getAllAsync<Expense>(`SELECT * FROM split_expenses WHERE groupId = ? ORDER BY createdAt DESC`, [id as string]);
       setExpenses(exps);
 
-      const allShares = await db.getAllAsync<{expenseId: string, participantId: string, owedAmount: number}>('SELECT * FROM split_shares');
+      const groupShares = await db.getAllAsync<{expenseId: string, participantId: string, owedAmount: number}>(
+        `SELECT ss.expenseId, ss.participantId, ss.owedAmount
+         FROM split_shares ss
+         INNER JOIN split_expenses se ON ss.expenseId = se.id
+         WHERE se.groupId = ?`,
+        [id as string]
+      );
       const shareMap: Record<string, {participantId: string, owedAmount: number}[]> = {};
-      allShares.forEach(s => {
+      groupShares.forEach(s => {
         if (!shareMap[s.expenseId]) shareMap[s.expenseId] = [];
         shareMap[s.expenseId].push(s);
       });
       setShares(shareMap);
-
-      calculateSettlements(parts, exps);
     } catch (e) { console.error(e); }
   };
 
-  const calculateSettlements = async (parts: SplitParticipant[], exps: Expense[]) => {
-    if (parts.length === 0 || exps.length === 0) { setSettlements([]); return; }
-    const balances: Record<string, number> = {};
-    parts.forEach(p => balances[p.id] = 0);
+  const settlements = useMemo(
+    () => calculateGroupSettlements(participants, expenses, shares, simplifyDebts),
+    [participants, expenses, shares, simplifyDebts]
+  );
 
-    for (const exp of exps) {
-      if (balances[exp.paidBy] !== undefined) {
-        balances[exp.paidBy] += exp.totalAmount;
-      }
-      const shares = await db.getAllAsync<{participantId: string; owedAmount: number}>('SELECT * FROM split_shares WHERE expenseId = ?', [exp.id]);
-      for (const share of shares) {
-        if (balances[share.participantId] !== undefined) {
-          balances[share.participantId] -= share.owedAmount;
+  const saveSettlement = async (transfers: PendingSettlement[]) => {
+    if (transfers.length === 0) return;
+    try {
+      await db.withTransactionAsync(async () => {
+        for (let idx = 0; idx < transfers.length; idx++) {
+          const t = transfers[idx];
+          const fromName = participants.find(p => p.id === t.fromId)?.name || 'Someone';
+          const toName = participants.find(p => p.id === t.toId)?.name || 'Someone';
+          const expId = `se-settle-${Date.now()}-${idx}`;
+          await db.runAsync(
+            'INSERT INTO split_expenses (id, groupId, paidBy, totalAmount, description, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
+            [expId, id as string, t.fromId, t.amount, `Settlement: ${fromName} → ${toName}`, new Date().toISOString()]
+          );
+          await db.runAsync(
+            'INSERT INTO split_shares (expenseId, participantId, owedAmount) VALUES (?, ?, ?)',
+            [expId, t.toId, t.amount]
+          );
         }
-      }
+      });
+      loadData();
+    } catch {
+      Alert.alert('Error', 'Failed to record settlement');
     }
+  };
 
-    const debtors = Object.keys(balances).filter(k => balances[k] < -0.01).map(k => ({ id: k, amount: -balances[k] })).sort((a,b) => b.amount - a.amount);
-    const creditors = Object.keys(balances).filter(k => balances[k] > 0.01).map(k => ({ id: k, amount: balances[k] })).sort((a,b) => b.amount - a.amount);
-    
-    const results: {from: string; to: string; amount: number}[] = [];
-    let i = 0, j = 0;
-    while (i < debtors.length && j < creditors.length) {
-      const settleAmount = Math.min(debtors[i].amount, creditors[j].amount);
-      const fromName = parts.find(p => p.id === debtors[i].id)?.name || 'Unknown';
-      const toName = parts.find(p => p.id === creditors[j].id)?.name || 'Unknown';
-      
-      results.push({ from: fromName, to: toName, amount: settleAmount });
-      
-      debtors[i].amount -= settleAmount;
-      creditors[j].amount -= settleAmount;
-      
-      if (debtors[i].amount < 0.01) i++;
-      if (creditors[j].amount < 0.01) j++;
-    }
-    setSettlements(results);
+  const settleAllDebts = () => {
+    if (settlements.length === 0) return;
+    Alert.alert('Settle All Debts?', `Record ${settlements.length} settlement payment${settlements.length > 1 ? 's' : ''} to clear the group?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Settle All',
+        onPress: async () => {
+          try {
+            await db.withTransactionAsync(async () => {
+              for (let idx = 0; idx < settlements.length; idx++) {
+                const s = settlements[idx];
+                const expId = `se-settle-${Date.now()}-${idx}`;
+                await db.runAsync(
+                  'INSERT INTO split_expenses (id, groupId, paidBy, totalAmount, description, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
+                  [expId, id as string, s.fromId, s.amount, `Settlement: ${s.from} → ${s.to}`, new Date().toISOString()]
+                );
+                await db.runAsync(
+                  'INSERT INTO split_shares (expenseId, participantId, owedAmount) VALUES (?, ?, ?)',
+                  [expId, s.toId, s.amount]
+                );
+              }
+            });
+            loadData();
+          } catch {
+            Alert.alert('Error', 'Failed to settle all debts');
+          }
+        },
+      },
+    ]);
   };
 
   const handleExportPDF = async () => {
@@ -145,33 +178,36 @@ export default function GroupDetails() {
     const amt = parseFloat(expAmount);
     if (!amt || amt <= 0 || !expDesc.trim() || !expPayerId) { Alert.alert('Error', 'Please fill all fields'); return; }
     if (includedMembers.length === 0) { Alert.alert('Wait!', 'At least one member must be included in the split.'); return; }
+    const numericInputs: Record<string, number> = {};
+    for (const pid of includedMembers) {
+      numericInputs[pid] = parseFloat(splitInputs[pid] || '0') || 0;
+    }
+    const { shares: computedShares, error: splitErr } = computeSharesForExpense(amt, includedMembers, splitType, numericInputs);
+    if (splitErr) { Alert.alert('Check Split', splitErr); return; }
     try {
       let expId = editingExpenseId;
       
-      if (expId) {
-        // Update existing expense
-        await db.runAsync('UPDATE split_expenses SET paidBy = ?, totalAmount = ?, description = ? WHERE id = ?', [expPayerId, amt, expDesc.trim(), expId]);
-        // Delete old shares
-        await db.runAsync('DELETE FROM split_shares WHERE expenseId = ?', [expId]);
-      } else {
-        // Create new expense
-        expId = `se-${Date.now()}`;
-        await db.runAsync(
-          'INSERT INTO split_expenses (id, groupId, paidBy, totalAmount, description, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
-          [expId, id as string, expPayerId, amt, expDesc.trim(), new Date().toISOString()]
-        );
-      }
+      await db.withTransactionAsync(async () => {
+        if (expId) {
+          await db.runAsync('UPDATE split_expenses SET paidBy = ?, totalAmount = ?, description = ? WHERE id = ?', [expPayerId, amt, expDesc.trim(), expId]);
+          await db.runAsync('DELETE FROM split_shares WHERE expenseId = ?', [expId]);
+        } else {
+          expId = `se-${Date.now()}`;
+          await db.runAsync(
+            'INSERT INTO split_expenses (id, groupId, paidBy, totalAmount, description, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
+            [expId, id as string, expPayerId, amt, expDesc.trim(), new Date().toISOString()]
+          );
+        }
+
+        for (const pId of includedMembers) {
+          await db.runAsync(
+            'INSERT INTO split_shares (expenseId, participantId, owedAmount) VALUES (?, ?, ?)',
+            [expId as string, pId, computedShares[pId]]
+          );
+        }
+      });
       
-      // Add shares (Equal split among included members)
-      const splitAmount = amt / includedMembers.length;
-      for (const pId of includedMembers) {
-        await db.runAsync(
-          'INSERT INTO split_shares (expenseId, participantId, owedAmount) VALUES (?, ?, ?)',
-          [expId as string, pId, splitAmount]
-        );
-      }
-      
-      setShowExpenseModal(false); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setEditingExpenseId(null); setIncludedMembers([]);
+      setShowExpenseModal(false); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setEditingExpenseId(null); setIncludedMembers([]); setSplitType('equal'); setSplitInputs({});
       loadData();
     } catch (e) { Alert.alert('Error', 'Failed to save expense'); }
   };
@@ -210,7 +246,7 @@ export default function GroupDetails() {
     <View style={{ flex: 1, backgroundColor: theme.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={{ marginRight: 12, padding: 4 }}>
+          <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} style={{ marginRight: 12, padding: 4 }}>
             <ArrowLeft size={22} color={theme.ink} />
           </TouchableOpacity>
           <Text style={{ fontSize: 18, fontWeight: '800', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>{group.name}</Text>
@@ -223,20 +259,42 @@ export default function GroupDetails() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }} showsVerticalScrollIndicator={false}>
         
         {/* Settlements Summary */}
-        {settlements.length > 0 && (
+        {settlements.length > 0 ? (
           <View style={{ backgroundColor: accentColor + '10', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: accentColor + '40', marginBottom: 24 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Users size={18} color={accentColor} />
-              <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textTransform: 'uppercase', letterSpacing: 1 , fontFamily: 'FjallaOne_400Regular'}}>Who owes who?</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Users size={18} color={accentColor} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: accentColor, textTransform: 'uppercase', letterSpacing: 1 , fontFamily: 'FjallaOne_400Regular'}}>Who owes who?</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity onPress={() => { animateLayout(); setSimplifyDebts(v => !v); }} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: accentColor + '20' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: accentColor, fontFamily: 'FjallaOne_400Regular' }}>{simplifyDebts ? 'Simplified' : 'Direct'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={settleAllDebts} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>Settle All</Text>
+                </TouchableOpacity>
+              </View>
             </View>
             {settlements.map((s, i) => (
               <View key={i} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: i < settlements.length -1 ? 1 : 0, borderBottomColor: accentColor + '20' }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>{s.from} <Text style={{ color: theme.muted, fontWeight: '400' , fontFamily: 'FjallaOne_400Regular'}}>owes</Text> {s.to}</Text>
-                <Text style={{ fontSize: 15, fontWeight: '800', color: theme.danger , fontFamily: 'FjallaOne_400Regular'}}>₹{s.amount.toFixed(2)}</Text>
+                <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>{s.from} <Text style={{ color: theme.muted, fontWeight: '400' , fontFamily: 'FjallaOne_400Regular'}}>owes</Text> {s.to}</Text>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: theme.danger, marginRight: 10 , fontFamily: 'FjallaOne_400Regular'}}>₹{s.amount.toFixed(2)}</Text>
+                <TouchableOpacity onPress={() => setSettleModal({ visible: true, fromId: s.fromId, toId: s.toId, amount: s.amount })} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>Settle</Text>
+                </TouchableOpacity>
               </View>
             ))}
           </View>
-        )}
+        ) : expenses.length > 0 ? (
+          <View style={{ backgroundColor: theme.success + '14', borderRadius: 20, padding: 16, borderWidth: 1, borderColor: theme.success + '35', marginBottom: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 15, fontWeight: '800', color: theme.success, fontFamily: 'FjallaOne_400Regular' }}>All settled up! 🎉</Text>
+            {participants.length >= 2 && (
+              <TouchableOpacity onPress={() => setSettleModal({ visible: true })} style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: theme.success + '20' }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.success }}>+ Record Payment</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : null}
 
         {/* Participants */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -278,7 +336,7 @@ export default function GroupDetails() {
         {/* Expenses */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase' , fontFamily: 'FjallaOne_400Regular'}}>Expenses</Text>
-          <TouchableOpacity onPress={() => { setEditingExpenseId(null); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setIncludedMembers(participants.map(p => p.id)); setShowExpenseModal(true); }} activeOpacity={0.7}>
+          <TouchableOpacity onPress={() => { setEditingExpenseId(null); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setIncludedMembers(participants.map(p => p.id)); setSplitType('equal'); setSplitInputs({}); setShowExpenseModal(true); }} activeOpacity={0.7}>
             <Receipt size={20} color={accentColor} />
           </TouchableOpacity>
         </View>
@@ -297,15 +355,23 @@ export default function GroupDetails() {
           ) : (
             expenses.map((exp, i) => {
               const payer = participants.find(p => p.id === exp.paidBy)?.name || 'Unknown';
+              const isSettlement = exp.description.startsWith('Settlement:');
               return (
-                <TouchableOpacity key={exp.id} onPress={() => setExpandedExpenseId(expandedExpenseId === exp.id ? null : exp.id)} onLongPress={() => handleExpenseAction(exp)} delayLongPress={300} activeOpacity={0.7}
+                <TouchableOpacity key={exp.id} onPress={() => { animateLayout(); setExpandedExpenseId(expandedExpenseId === exp.id ? null : exp.id); }} onLongPress={() => handleExpenseAction(exp)} delayLongPress={300} activeOpacity={0.7}
                   style={{ padding: 16, borderBottomWidth: i < expenses.length -1 ? 1 : 0, borderBottomColor: theme.border }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '700', color: theme.ink, marginBottom: 2 , fontFamily: 'FjallaOne_400Regular'}}>{exp.description}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: isSettlement ? theme.success : theme.ink, fontFamily: 'FjallaOne_400Regular'}}>{exp.description}</Text>
+                        {isSettlement && (
+                          <View style={{ backgroundColor: theme.success + '20', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                            <Text style={{ fontSize: 9, fontWeight: '800', color: theme.success }}>SETTLEMENT</Text>
+                          </View>
+                        )}
+                      </View>
                       <Text style={{ fontSize: 12, color: theme.muted , fontFamily: 'FjallaOne_400Regular'}}>Paid by {payer}</Text>
                     </View>
-                    <Text style={{ fontSize: 16, fontWeight: '800', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>₹{exp.totalAmount}</Text>
+                    <Text style={{ fontSize: 16, fontWeight: '800', color: isSettlement ? theme.success : theme.ink , fontFamily: 'FjallaOne_400Regular'}}>₹{exp.totalAmount}</Text>
                   </View>
                   
                   {expandedExpenseId === exp.id && (
@@ -335,13 +401,14 @@ export default function GroupDetails() {
       <Modal visible={showExpenseModal} animationType="slide" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
-          <View style={{ backgroundColor: theme.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, minHeight: 400 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+          <View style={{ backgroundColor: theme.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '90%' }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
               <Text style={{ fontSize: 20, fontWeight: '900', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>{editingExpenseId ? 'Edit Expense' : 'Add Expense'}</Text>
               <TouchableOpacity onPress={() => setShowExpenseModal(false)}>
                 <X size={24} color={theme.muted} />
               </TouchableOpacity>
             </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             
             <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>What was it for?</Text>
             <TextInput style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16 , fontFamily: 'FjallaOne_400Regular'}}
@@ -365,8 +432,18 @@ export default function GroupDetails() {
               })}
             </ScrollView>
 
+            <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Split mode</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {(['equal', 'exact', 'percent', 'shares'] as const).map(mode => (
+                <TouchableOpacity key={mode} onPress={() => setSplitType(mode)}
+                  style={{ flex: 1, paddingVertical: 8, borderRadius: 12, alignItems: 'center', borderWidth: 1, backgroundColor: splitType === mode ? accentColor : theme.card, borderColor: splitType === mode ? accentColor : theme.border }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: splitType === mode ? '#fff' : theme.muted, textTransform: 'capitalize', fontFamily: 'FjallaOne_400Regular' }}>{mode}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Split between (tap to exempt)</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
               {participants.map(p => {
                 const included = includedMembers.includes(p.id);
                 return (
@@ -381,14 +458,44 @@ export default function GroupDetails() {
               })}
             </View>
 
+            {splitType !== 'equal' && includedMembers.length > 0 && (
+              <View style={{ marginBottom: 16, gap: 8 }}>
+                {participants.filter(p => includedMembers.includes(p.id)).map(p => (
+                  <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <Text style={{ flex: 1, color: theme.ink, fontSize: 14, fontWeight: '600', fontFamily: 'FjallaOne_400Regular' }}>{p.name}</Text>
+                    <TextInput
+                      style={{ width: 100, backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, color: theme.ink, textAlign: 'right' }}
+                      keyboardType="numeric"
+                      placeholder={splitType === 'percent' ? '%' : splitType === 'shares' ? '1' : '0'}
+                      placeholderTextColor={theme.muted}
+                      value={splitInputs[p.id] || ''}
+                      onChangeText={(v) => setSplitInputs(prev => ({ ...prev, [p.id]: v }))}
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
+
             <TouchableOpacity onPress={addExpense} activeOpacity={0.8}
               style={{ backgroundColor: accentColor, padding: 18, borderRadius: 24, alignItems: 'center', marginBottom: 20 }}>
-              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' , fontFamily: 'FjallaOne_400Regular'}}>{editingExpenseId ? 'Save Changes' : 'Split Equally'}</Text>
+              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' , fontFamily: 'FjallaOne_400Regular'}}>{editingExpenseId ? 'Save Changes' : 'Save Expense'}</Text>
             </TouchableOpacity>
+            </ScrollView>
           </View>
         </View>
         </KeyboardAvoidingView>
       </Modal>
+      <SettleUpModal
+        visible={settleModal.visible}
+        participants={participants}
+        expenses={expenses}
+        sharesByExpenseId={shares}
+        initialFromId={settleModal.fromId}
+        initialToId={settleModal.toId}
+        initialAmount={settleModal.amount}
+        onClose={() => setSettleModal({ visible: false })}
+        onConfirm={saveSettlement}
+      />
     </View>
   );
 }

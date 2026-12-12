@@ -22,6 +22,7 @@ interface Props {
     card: string;
     border: string;
     primaryGradient: readonly [string, string];
+    headerGradient?: readonly [string, string];
   };
   totalBalance: number;
   currentDate: Date;
@@ -35,7 +36,7 @@ export function DashboardHeader({ userName, isDark, toggleTheme, colors, totalBa
 
   return (
     <LinearGradient
-      colors={colors.primaryGradient}
+      colors={colors.headerGradient || colors.primaryGradient}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={{

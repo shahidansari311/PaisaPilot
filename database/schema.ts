@@ -75,6 +75,24 @@ export async function initializeDatabase(db: SQLiteDatabase) {
         createdAt TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS subscriptions (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        amount REAL NOT NULL,
+        billingCycle TEXT NOT NULL,
+        nextBillingDate TEXT NOT NULL,
+        createdAt TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS reminders (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL,
+        dueDate TEXT NOT NULL,
+        isRecurring INTEGER NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS split_groups (
         id TEXT PRIMARY KEY NOT NULL,
         name TEXT NOT NULL,
@@ -156,6 +174,8 @@ export async function initializeDatabase(db: SQLiteDatabase) {
     // Default settings migration (must run after app_settings table is created)
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('include_debt_in_stats', 'false')`);
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('month_start_day', '1')`);
+    await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('currency_code', 'INR')`);
+    await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('app_lock_enabled', 'false')`);
     // Auto-create hidden default wallet (used by all transactions)
     await db.runAsync(
       `INSERT OR IGNORE INTO accounts (id, name, type, balance, createdAt) VALUES (?, ?, ?, ?, ?)`,

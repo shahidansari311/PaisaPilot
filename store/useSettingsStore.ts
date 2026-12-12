@@ -6,6 +6,7 @@ interface SettingsState {
   loaded: boolean;
   loadSettings: (db: SQLiteDatabase) => Promise<void>;
   setMonthStartDay: (db: SQLiteDatabase, day: number) => Promise<void>;
+  reset: () => void;
 }
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -33,5 +34,9 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     } catch (e) {
       console.error('Failed to save month start day', e);
     }
-  }
+  },
+
+  reset: () => {
+    set({ monthStartDay: 1, loaded: true });
+  },
 }));

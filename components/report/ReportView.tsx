@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import Svg, { G, Circle } from 'react-native-svg';
-import { useThemeStore } from '../../store/useThemeStore';
-import { Colors } from '../../constants/Colors';
+import { useAppTheme } from '../../store/useThemeStore';
 import { Transaction } from '../../types/database';
 
 type TxWithCategory = Transaction & { categoryName?: string; categoryIcon?: string; categoryColor?: string; };
@@ -12,8 +11,7 @@ interface Props {
 }
 
 export function ReportView({ transactions }: Props) {
-  const isDark = useThemeStore((state) => state.isDark);
-  const theme = isDark ? Colors.dark : Colors.light;
+  const { theme } = useAppTheme();
   
   const [reportType, setReportType] = useState<'expense' | 'income'>('expense');
 

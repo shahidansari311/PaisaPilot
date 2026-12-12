@@ -31,6 +31,7 @@ interface LiveSplitState {
   getGroupById: (groupId: string) => LocalLiveGroup | undefined;
   setCachedGroup: (groupId: string, data: LiveGroupCache) => Promise<void>;
   getCachedGroup: (groupId: string) => LiveGroupCache | undefined;
+  reset: () => void;
 }
 
 export const useLiveSplitStore = create<LiveSplitState>((set, get) => ({
@@ -99,5 +100,9 @@ export const useLiveSplitStore = create<LiveSplitState>((set, get) => ({
 
   getCachedGroup: (groupId: string) => {
     return get().cachedGroupData[groupId];
+  },
+
+  reset: () => {
+    set({ groups: [], cachedGroupData: {}, loaded: true });
   },
 }));
