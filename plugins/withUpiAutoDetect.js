@@ -1,9 +1,5 @@
 const { withAndroidManifest } = require('@expo/config-plugins');
 
-/**
- * Ensures SYSTEM_ALERT_WINDOW is present in the generated AndroidManifest.xml
- * for the optional floating UPI quick-log popup.
- */
 module.exports = function withUpiAutoDetect(config) {
   return withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;

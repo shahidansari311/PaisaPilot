@@ -13,7 +13,7 @@ export default function JoinLiveGroup() {
   const { theme } = useAppTheme();
   const { addGroup } = useLiveSplitStore();
   const params = useLocalSearchParams<{ code?: string }>();
-  
+
   const [mode, setMode] = useState<'create'|'join'>(params.code ? 'join' : 'create');
   const [groupName, setGroupName] = useState('');
   const [myName, setMyName] = useState('');
@@ -49,7 +49,7 @@ export default function JoinLiveGroup() {
         if (!existing) break;
         code = generateCode();
       }
-      // Insert Group
+
       const { error: groupErr } = await supabase.from('live_split_groups').insert({
         id: code,
         name: groupName.trim(),
@@ -57,12 +57,11 @@ export default function JoinLiveGroup() {
       });
       if (groupErr) throw groupErr;
 
-      // Insert Member
       const { data: memberData, error: memberErr } = await supabase.from('live_split_members').insert({
         group_id: code,
         name: myName.trim()
       }).select('id').single();
-      
+
       if (memberErr || !memberData) throw memberErr || new Error('Failed to create member');
 
       await addGroup({
@@ -90,16 +89,15 @@ export default function JoinLiveGroup() {
     }
     setLoading(true);
     try {
-      // Check if group exists
+
       const { data: groupData, error: groupErr } = await supabase.from('live_split_groups').select('*').eq('id', code).single();
       if (groupErr || !groupData) throw new Error('Group not found');
 
-      // Insert Member
       const { data: memberData, error: memberErr } = await supabase.from('live_split_members').insert({
         group_id: code,
         name: myName.trim()
       }).select('id').single();
-      
+
       if (memberErr || !memberData) throw memberErr || new Error('Failed to join');
 
       await addGroup({
@@ -129,8 +127,7 @@ export default function JoinLiveGroup() {
       </View>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 24 }} keyboardShouldPersistTaps="handled">
-        
-        {/* Toggle Mode */}
+
         <View style={{ flexDirection: 'row', backgroundColor: theme.surface, borderRadius: 16, padding: 4, marginBottom: 24, borderWidth: 1, borderColor: theme.border }}>
           <TouchableOpacity onPress={() => setMode('create')} activeOpacity={0.8} style={{ flex: 1, paddingVertical: 12, alignItems: 'center', backgroundColor: mode === 'create' ? theme.card : 'transparent', borderRadius: 12, shadowColor: theme.ink, shadowOpacity: mode === 'create' ? 0.05 : 0, shadowRadius: 4, elevation: mode === 'create' ? 2 : 0 }}>
             <Text style={{ fontSize: 14, fontWeight: '800', color: mode === 'create' ? theme.primary : theme.muted, fontFamily: 'FjallaOne_400Regular' }}>Create New</Text>

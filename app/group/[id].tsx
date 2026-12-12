@@ -27,12 +27,11 @@ export default function GroupDetails() {
   const [expandedExpenseId, setExpandedExpenseId] = useState<string | null>(null);
   const [simplifyDebts, setSimplifyDebts] = useState(true);
 
-  // Modals & Forms
   const [isAddingUser, setIsAddingUser] = useState(false);
   const [newUserName, setNewUserName] = useState('');
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
-  
+
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [expAmount, setExpAmount] = useState('');
   const [expDesc, setExpDesc] = useState('');
@@ -48,10 +47,10 @@ export default function GroupDetails() {
     try {
       const g = await db.getFirstAsync<SplitGroup>(`SELECT * FROM split_groups WHERE id = ?`, [id as string]);
       if (g) setGroup(g);
-      
+
       const parts = await db.getAllAsync<SplitParticipant>(`SELECT * FROM split_participants WHERE groupId = ?`, [id as string]);
       setParticipants(parts);
-      
+
       const exps = await db.getAllAsync<Expense>(`SELECT * FROM split_expenses WHERE groupId = ? ORDER BY createdAt DESC`, [id as string]);
       setExpenses(exps);
 
@@ -140,7 +139,6 @@ export default function GroupDetails() {
     }
   };
 
-  // Participant Actions
   const addParticipant = async () => {
     if (!newUserName.trim()) return;
     try {
@@ -173,7 +171,6 @@ export default function GroupDetails() {
     ]);
   };
 
-  // Expense Actions
   const addExpense = async () => {
     const amt = parseFloat(expAmount);
     if (!amt || amt <= 0 || !expDesc.trim() || !expPayerId) { Alert.alert('Error', 'Please fill all fields'); return; }
@@ -186,7 +183,7 @@ export default function GroupDetails() {
     if (splitErr) { Alert.alert('Check Split', splitErr); return; }
     try {
       let expId = editingExpenseId;
-      
+
       await db.withTransactionAsync(async () => {
         if (expId) {
           await db.runAsync('UPDATE split_expenses SET paidBy = ?, totalAmount = ?, description = ? WHERE id = ?', [expPayerId, amt, expDesc.trim(), expId]);
@@ -206,7 +203,7 @@ export default function GroupDetails() {
           );
         }
       });
-      
+
       setShowExpenseModal(false); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setEditingExpenseId(null); setIncludedMembers([]); setSplitType('equal'); setSplitInputs({});
       loadData();
     } catch (e) { Alert.alert('Error', 'Failed to save expense'); }
@@ -238,8 +235,6 @@ export default function GroupDetails() {
     ]);
   };
 
-
-
   if (!group) return <View style={{ flex: 1, backgroundColor: theme.background }} />;
 
   return (
@@ -257,8 +252,7 @@ export default function GroupDetails() {
       </View>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }} showsVerticalScrollIndicator={false}>
-        
-        {/* Settlements Summary */}
+
         {settlements.length > 0 ? (
           <View style={{ backgroundColor: accentColor + '10', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: accentColor + '40', marginBottom: 24 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -296,7 +290,6 @@ export default function GroupDetails() {
           </View>
         ) : null}
 
-        {/* Participants */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase' , fontFamily: 'FjallaOne_400Regular'}}>Participants</Text>
           <TouchableOpacity onPress={() => setIsAddingUser(!isAddingUser)} activeOpacity={0.7}>
@@ -333,7 +326,6 @@ export default function GroupDetails() {
           )}
         </View>
 
-        {/* Expenses */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
           <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase' , fontFamily: 'FjallaOne_400Regular'}}>Expenses</Text>
           <TouchableOpacity onPress={() => { setEditingExpenseId(null); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setIncludedMembers(participants.map(p => p.id)); setSplitType('equal'); setSplitInputs({}); setShowExpenseModal(true); }} activeOpacity={0.7}>
@@ -373,7 +365,7 @@ export default function GroupDetails() {
                     </View>
                     <Text style={{ fontSize: 16, fontWeight: '800', color: isSettlement ? theme.success : theme.ink , fontFamily: 'FjallaOne_400Regular'}}>₹{exp.totalAmount}</Text>
                   </View>
-                  
+
                   {expandedExpenseId === exp.id && (
                     <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.border + '50' }}>
                       <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 1 , fontFamily: 'FjallaOne_400Regular'}}>Split between</Text>
@@ -397,7 +389,6 @@ export default function GroupDetails() {
         <View style={{ height: 24 }} />
       </ScrollView>
 
-      {/* Add Expense Modal */}
       <Modal visible={showExpenseModal} animationType="slide" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
@@ -409,11 +400,11 @@ export default function GroupDetails() {
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            
+
             <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>What was it for?</Text>
             <TextInput style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16 , fontFamily: 'FjallaOne_400Regular'}}
               placeholder="e.g. Dinner, Taxi" placeholderTextColor={theme.muted + '50'} value={expDesc} onChangeText={setExpDesc} />
-              
+
             <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Amount (₹)</Text>
             <TextInput style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16 , fontFamily: 'FjallaOne_400Regular'}}
               placeholder="0" placeholderTextColor={theme.muted + '50'} keyboardType="numeric" value={expAmount} onChangeText={setExpAmount} />

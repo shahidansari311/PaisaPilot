@@ -58,7 +58,6 @@ export default function BorrowLend() {
       message = `Hey ${person}! Mai tere ₹${amount} rupey nahi bhula hoon. ${formattedDate} tak clear kar dunga! 🙏`;
     }
 
-    // If phone is saved, open directly to their chat
     const phone = (record as any).phone;
     const fullPhone = normalizeWhatsAppPhone(phone);
     const url = fullPhone
@@ -109,7 +108,7 @@ export default function BorrowLend() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* HEADER */}
+
       <LinearGradient
         colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
@@ -131,7 +130,6 @@ export default function BorrowLend() {
         </View>
       </LinearGradient>
 
-      {/* SUMMARY */}
       <View style={{ flexDirection: 'row', paddingHorizontal: 16, paddingTop: 16, gap: 12, marginBottom: 16 }}>
         {[
           { label: 'Homies Owe Me', value: totalLent, color: theme.success },
@@ -146,7 +144,6 @@ export default function BorrowLend() {
         ))}
       </View>
 
-      {/* TAB TOGGLE */}
       <View style={{ marginHorizontal: 16, marginBottom: 16, backgroundColor: theme.surface, borderRadius: 18, padding: 5, flexDirection: 'row', borderWidth: 1, borderColor: theme.border }}>
         {(['borrowed', 'lent'] as const).map(tab => {
           const tabColor = tab === 'borrowed' ? theme.danger : theme.success;
@@ -162,7 +159,6 @@ export default function BorrowLend() {
         })}
       </View>
 
-      {/* LIST */}
       <ScrollView style={{ flex: 1, paddingHorizontal: 16 }} showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 24 }}>
 
@@ -193,10 +189,10 @@ export default function BorrowLend() {
                 delayLongPress={350}
                 activeOpacity={0.85}
                 style={{ backgroundColor: theme.card, borderRadius: 22, marginBottom: 14, borderWidth: 1, borderColor: theme.border, overflow: 'hidden' }}>
-                {/* Urgency bar */}
+
                 <View style={{ height: 4, backgroundColor: urgColor }} />
                 <View style={{ padding: 16 }}>
-                  {/* Top row */}
+
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
                       <View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: urgColor + '15', alignItems: 'center', justifyContent: 'center' }}>
@@ -224,14 +220,12 @@ export default function BorrowLend() {
                     </View>
                   </View>
 
-                  {/* Notes */}
                   {(record as any).notes ? (
                     <Text style={{ fontSize: 13, color: theme.muted, marginBottom: 12, backgroundColor: theme.surface, padding: 10, borderRadius: 10, fontWeight: '500' , fontFamily: 'FjallaOne_400Regular'}}>
                       "{(record as any).notes}"
                     </Text>
                   ) : null}
 
-                  {/* Phone badge */}
                   {hasPhone && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
                       <View style={{ backgroundColor: WA_GREEN + '20', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 }}>
@@ -242,7 +236,6 @@ export default function BorrowLend() {
                     </View>
                   )}
 
-                  {/* Action buttons */}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TouchableOpacity onPress={() => sendWhatsApp(record, activeTab)} activeOpacity={0.75}
                       style={{ flex: 1, backgroundColor: WA_GREEN + '15', paddingVertical: 11, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1, borderColor: WA_GREEN + '30' }}>
@@ -266,7 +259,6 @@ export default function BorrowLend() {
         )}
       </ScrollView>
 
-      {/* FAB — positioned above tab bar */}
       <Link href="/add-borrow-lend" asChild>
         <TouchableOpacity activeOpacity={0.85} style={{
           position: 'absolute', bottom: 24, right: 20,

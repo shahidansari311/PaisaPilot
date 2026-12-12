@@ -103,17 +103,17 @@ export default function EditBorrowLend() {
     return <View style={{ flex: 1, backgroundColor: theme.background }} />;
   }
 
-  const payColor = theme.success; 
-  const addColor = theme.danger; 
+  const payColor = theme.success;
+  const addColor = theme.danger;
   const activeColor = actionType === 'pay' ? payColor : addColor;
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 20}
     >
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}
           style={{ marginRight: 14, backgroundColor: theme.surface, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
@@ -124,7 +124,6 @@ export default function EditBorrowLend() {
 
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets={true} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
 
-        {/* Current Info */}
         <View style={{ backgroundColor: theme.card, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: theme.border, marginBottom: 24, alignItems: 'center' }}>
           <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: theme.warning + '15', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
             <Text style={{ fontSize: 24, fontWeight: '900', color: theme.warning , fontFamily: 'FjallaOne_400Regular'}}>{person.charAt(0).toUpperCase()}</Text>
@@ -135,7 +134,6 @@ export default function EditBorrowLend() {
           </Text>
         </View>
 
-        {/* Action Toggle */}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, padding: 5, flexDirection: 'row', borderWidth: 1, borderColor: theme.border, marginBottom: 24 }}>
           <TouchableOpacity onPress={() => setActionType('pay')} activeOpacity={0.8}
             style={{ flex: 1, paddingVertical: 13, borderRadius: 14, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6, backgroundColor: actionType === 'pay' ? payColor : 'transparent' }}>
@@ -153,7 +151,6 @@ export default function EditBorrowLend() {
           </TouchableOpacity>
         </View>
 
-        {/* Amount Input */}
         <View style={{ marginBottom: 18 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <IndianRupee size={16} color={activeColor} />
@@ -161,26 +158,25 @@ export default function EditBorrowLend() {
               {actionType === 'pay' ? 'Amount Paid (₹)' : 'Extra Amount (₹)'}
             </Text>
           </View>
-          <TextInput 
+          <TextInput
             style={{ backgroundColor: theme.card, borderRadius: 18, padding: 16, color: activeColor, fontSize: 28, fontWeight: '900', borderWidth: 1, borderColor: theme.border, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}
             keyboardType="decimal-pad"
             textContentType="none"
             importantForAutofill="no"
             autoComplete="off"
-            placeholder="0" 
+            placeholder="0"
             placeholderTextColor={theme.muted + '50'}
-            value={amountStr} 
-            onChangeText={setAmountStr} 
+            value={amountStr}
+            onChangeText={setAmountStr}
           />
         </View>
 
         <Text style={{ fontSize: 13, color: theme.muted, textAlign: 'center', marginTop: 12 , fontFamily: 'FjallaOne_400Regular'}}>
-          {actionType === 'pay' 
+          {actionType === 'pay'
             ? `This will reduce the debt amount. If it reaches 0, the record will be settled.`
             : `This will increase the total debt amount.`}
         </Text>
 
-        {/* Mobile Number (optional) */}
         <View style={{ marginTop: 22 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <Phone size={15} color="#25D366" />
@@ -214,7 +210,6 @@ export default function EditBorrowLend() {
 
       </ScrollView>
 
-      {/* Submit */}
       <View style={{ paddingHorizontal: 20, paddingVertical: 16, paddingBottom: 36, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card }}>
         <TouchableOpacity onPress={onSubmit} activeOpacity={0.85}
           style={{ shadowColor: theme.primary, shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8 }}>

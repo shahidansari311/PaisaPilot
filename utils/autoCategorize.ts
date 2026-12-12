@@ -8,7 +8,6 @@ export function guessCategoryId(note: string, type: 'income' | 'expense'): strin
     return 'cat-other-inc';
   }
 
-  // Expenses
   if (/zomato|swiggy|food|lunch|dinner|breakfast|mcdonald|kfc|burger|pizza|restaurant|cafe|coffee|starbucks/.test(text)) return 'cat-food';
   if (/uber|ola|rapido|petrol|fuel|gas|train|flight|bus|metro|irctc|makemytrip/.test(text)) return 'cat-transport';
   if (/amazon|flipkart|myntra|zara|h&m|clothes|shopping|shoes|mart|supermarket|grocery|groceries|bigbasket|blinkit|zepto/.test(text)) return 'cat-shopping';

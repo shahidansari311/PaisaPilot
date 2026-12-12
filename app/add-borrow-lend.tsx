@@ -68,12 +68,12 @@ export default function AddBorrowLend() {
   const inputStyle = { backgroundColor: theme.card, borderRadius: 16, padding: 14, color: theme.ink, fontSize: 15, fontWeight: '600' as const, borderWidth: 1, borderColor: theme.border };
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 20}
     >
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}
           style={{ marginRight: 14, backgroundColor: theme.surface, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
@@ -84,7 +84,6 @@ export default function AddBorrowLend() {
 
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets={true} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
 
-        {/* Type Toggle */}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, padding: 5, flexDirection: 'row', borderWidth: 1, borderColor: theme.border, marginBottom: 16 }}>
           {(['borrowed', 'lent'] as const).map(t => {
             const c = t === 'borrowed' ? theme.danger : theme.success;
@@ -141,7 +140,7 @@ export default function AddBorrowLend() {
           <Controller control={control} name="dueDate" render={({ field: { onChange, value } }) => (
             <TextInput style={inputStyle} placeholder="2026-12-31" placeholderTextColor={theme.muted} value={value} onChangeText={onChange} keyboardType="numeric" />
           )} />
-          {/* Quick shortcuts */}
+
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             {[
               { label: '1 week', days: 7 }, { label: '2 weeks', days: 14 },
@@ -167,7 +166,6 @@ export default function AddBorrowLend() {
 
       </ScrollView>
 
-      {/* Submit */}
       <View style={{ paddingHorizontal: 20, paddingVertical: 16, paddingBottom: 36, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card }}>
         <TouchableOpacity onPress={handleSubmit(onSubmit as any)} activeOpacity={0.85}
           style={{ shadowColor: theme.primary, shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8 }}>

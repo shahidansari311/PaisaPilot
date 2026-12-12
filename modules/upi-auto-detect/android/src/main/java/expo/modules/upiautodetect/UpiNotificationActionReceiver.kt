@@ -46,9 +46,7 @@ class UpiNotificationActionReceiver : BroadcastReceiver() {
           Toast.makeText(context, "Saved ₹${amount.toInt()} ($finalNote)", Toast.LENGTH_SHORT).show()
         }
       }
-      ACTION_IGNORE -> {
-        // Dismissed cleanly
-      }
+      ACTION_IGNORE -> {}
     }
   }
 }

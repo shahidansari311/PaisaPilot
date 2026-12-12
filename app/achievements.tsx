@@ -31,14 +31,12 @@ export default function Achievements() {
   const loadAchievements = async () => {
     try {
       const b = [...badges];
-      
-      // First Steps & On Fire
+
       const txCountObj = await db.getFirstAsync<{c:number}>('SELECT COUNT(*) as c FROM transactions');
       const txCount = txCountObj?.c || 0;
       b[0].unlocked = txCount > 0;
       b[2].unlocked = txCount >= 7;
 
-      // Saver (cycle-aware)
       const { start, end } = getMonthRange(new Date(), monthStartDay);
       const incObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='income' AND date >= ? AND date < ?", [start, end]);
       const expObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='expense' AND date >= ? AND date < ?", [start, end]);
@@ -46,15 +44,12 @@ export default function Achievements() {
       const exp = expObj?.t || 0;
       b[1].unlocked = (inc > 0 && exp < inc);
 
-      // Split Master
       const groupCountObj = await db.getFirstAsync<{c:number}>('SELECT COUNT(*) as c FROM split_groups');
       b[3].unlocked = (groupCountObj?.c || 0) >= 3;
 
-      // CSV Pro
       const csvObj = await db.getFirstAsync<{value:string}>("SELECT value FROM app_settings WHERE key = 'has_imported_csv'");
       b[4].unlocked = csvObj?.value === 'true';
 
-      // Millionaire
       const totalIncObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='income'");
       const totalExpObj = await db.getFirstAsync<{t:number}>("SELECT SUM(amount) as t FROM transactions WHERE type='expense'");
       const bal = (totalIncObj?.t || 0) - (totalExpObj?.t || 0);
@@ -73,7 +68,7 @@ export default function Achievements() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={{ marginRight: 12, padding: 4 }}>
           <ArrowLeft size={22} color={theme.ink} />
@@ -82,7 +77,7 @@ export default function Achievements() {
       </View>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }} showsVerticalScrollIndicator={false}>
-        {/* Level card */}
+
         <View style={{ backgroundColor: theme.card, borderRadius: 24, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: theme.border, marginBottom: 20 }}>
           <View style={{ backgroundColor: '#FEF3C7', width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 14 }}>
             <Trophy size={36} color="#F59E0B" />
@@ -90,7 +85,6 @@ export default function Achievements() {
           <Text style={{ fontSize: 24, fontWeight: '900', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>Level {level}</Text>
           <Text style={{ fontSize: 13, color: theme.muted, marginTop: 4, marginBottom: 16 , fontFamily: 'FjallaOne_400Regular'}}>{rank}</Text>
 
-          {/* XP Bar */}
           <View style={{ width: '100%', height: 8, backgroundColor: theme.surface, borderRadius: 4, overflow: 'hidden' }}>
             <View style={{ width: `${xpPercent}%`, height: '100%', backgroundColor: '#F59E0B', borderRadius: 4 }} />
           </View>

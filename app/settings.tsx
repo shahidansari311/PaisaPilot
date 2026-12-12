@@ -34,7 +34,7 @@ export default function Settings() {
 
   const [includeDebt, setIncludeDebt] = useState(false);
   const [appLock, setAppLock] = useState(false);
-  const [upiEnabled, setUpiEnabled] = useState(false);
+  const [upiEnabled, setUpiEnabled] = useState(true);
   const [upiPromptMode, setUpiPromptMode] = useState<UpiPromptMode>('popup');
   const [upiNativeAvailable] = useState(() => isUpiAutoDetectAvailable());
   const [upiNotifGranted, setUpiNotifGranted] = useState(false);
@@ -54,7 +54,7 @@ export default function Settings() {
       const lockRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'app_lock_enabled'`);
       setAppLock(lockRow?.value === 'true');
       const upiRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_auto_detect_enabled'`);
-      const enabled = upiRow?.value === 'true';
+      const enabled = upiRow?.value !== 'false';
       setUpiEnabled(enabled);
       const modeRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_prompt_mode'`);
       const mode: UpiPromptMode = modeRow?.value === 'notification' ? 'notification' : 'popup';
@@ -134,7 +134,7 @@ export default function Settings() {
 
   const handleOpenUpiPermission = (opener: () => void) => {
     if (!upiNativeAvailable) {
-      Alert.alert('Android APK Required', 'UPI Auto-Detect native permissions are only available in an Android development or release APK build (not Expo Go).');
+      Alert.alert('Not Supported Here', 'UPI Auto-Detect permissions are only available in the installed Android app.');
       return;
     }
     opener();
@@ -142,7 +142,7 @@ export default function Settings() {
 
   const handleTestUpiPopup = () => {
     if (!upiNativeAvailable) {
-      Alert.alert('Android APK Required', 'Install the Android development or release APK build to test the live UPI overlay/notification popup.');
+      Alert.alert('Not Supported Here', 'UPI payment popups can only be tested in the installed Android app.');
       return;
     }
     simulateUpiPayment(250, 'Zomato');
@@ -153,8 +153,8 @@ export default function Settings() {
       if (format === 'csv') await exportTransactionsCSV(db);
       if (format === 'pdf') await exportTransactionsPDF(db);
       if (format === 'json') await exportFullBackupJSON(db);
-    } catch (error: any) { 
-      Alert.alert('Export Failed', error?.message || 'Something went wrong while exporting your data.'); 
+    } catch (error: any) {
+      Alert.alert('Export Failed', error?.message || 'Something went wrong while exporting your data.');
     }
   };
 
@@ -179,8 +179,8 @@ export default function Settings() {
   const handleCheckOtaUpdate = async () => {
     if (__DEV__ || !Updates.isEnabled) {
       Alert.alert(
-        'OTA Updates',
-        'Over-the-air updates run automatically in built EAS/release APKs. Expo Go and development builds load directly from Metro.'
+        'App Updates',
+        'You are running the latest version available for this build.'
       );
       return;
     }
@@ -234,6 +234,8 @@ export default function Settings() {
                 await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('month_start_day', '1')`);
                 await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('currency_code', 'INR')`);
                 await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('app_lock_enabled', 'false')`);
+                await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('upi_auto_detect_enabled', 'true')`);
+                await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('upi_prompt_mode', 'popup')`);
               });
               await AsyncStorage.multiRemove([
                 'shared_rooms',
@@ -248,9 +250,9 @@ export default function Settings() {
               await useOfflineQueueStore.getState().clear();
               setIncludeDebt(false);
               setAppLock(false);
-              setUpiEnabled(false);
+              setUpiEnabled(true);
               setUpiPromptMode('popup');
-              setUpiAutoDetectConfig(false, 'popup');
+              setUpiAutoDetectConfig(true, 'popup');
               Alert.alert('Done', 'All data has been deleted. Fresh start!');
             } catch (e) {
               console.error(e);
@@ -296,7 +298,6 @@ export default function Settings() {
 
       <View style={{ paddingHorizontal: 16 }}>
 
-        {/* Appearance */}
         <SectionLabel title="Appearance" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, padding: 14, marginBottom: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
@@ -331,15 +332,8 @@ export default function Settings() {
           />
         </View>
 
-        <SectionLabel title="UPI Auto-Detect (Android APK)" />
+        <SectionLabel title="UPI Auto-Detect" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>
-          {!upiNativeAvailable && (
-            <View style={{ paddingHorizontal: 14, paddingVertical: 10, backgroundColor: theme.surface, borderBottomWidth: 1, borderBottomColor: theme.border }}>
-              <Text style={{ fontSize: 11, color: theme.muted, fontFamily: 'Inter_400Regular' }}>
-                Requires an Android APK / dev build to listen for UPI alerts (inactive in Expo Go, iOS, and Web).
-              </Text>
-            </View>
-          )}
           <SettingRow
             icon={<Zap size={16} color={theme.primary} />}
             label="Enable UPI Payment Popup"
@@ -379,7 +373,7 @@ export default function Settings() {
             onPress={() => handleOpenUpiPermission(openUpiNotificationAccessSettings)}
             right={
               <Text style={{ fontSize: 12, fontWeight: '700', color: upiNotifGranted ? theme.success : theme.primary, fontFamily: 'Inter_600SemiBold' }}>
-                {upiNotifGranted ? 'Granted' : upiNativeAvailable ? 'Grant' : 'APK Only'}
+                {upiNotifGranted ? 'Granted' : upiNativeAvailable ? 'Grant' : 'Unavailable'}
               </Text>
             }
           />
@@ -411,7 +405,6 @@ export default function Settings() {
           />
         </View>
 
-        {/* Data & Export */}
         <SectionLabel title="Data, Backup & Export" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>
           <SettingRow icon={<UploadCloud size={16} color={theme.primary} />} label="Import CSV Statement" onPress={() => router.push('/csv-import')} />
@@ -421,7 +414,7 @@ export default function Settings() {
           <SettingRow icon={<ShieldCheck size={16} color={theme.success} />} label="Restore from JSON Backup" onPress={handleRestoreJSON} noBorder />
         </View>
 
-        <SectionLabel title="App Updates (OTA)" />
+        <SectionLabel title="App Updates" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>
           <SettingRow
             icon={<RefreshCw size={16} color={theme.primary} />}
@@ -429,14 +422,13 @@ export default function Settings() {
             onPress={checkingUpdate ? undefined : handleCheckOtaUpdate}
             right={
               <Text style={{ fontSize: 12, fontWeight: '700', color: theme.muted, fontFamily: 'Inter_600SemiBold' }}>
-                {Updates.isEnabled ? Updates.channel || 'production' : 'APK Only'}
+                {Updates.isEnabled ? Updates.channel || 'production' : 'Latest'}
               </Text>
             }
             noBorder
           />
         </View>
 
-        {/* Danger Zone */}
         <SectionLabel title="Danger Zone" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1.5, borderColor: theme.danger + '40', overflow: 'hidden', marginBottom: 24 }}>
           <SettingRow

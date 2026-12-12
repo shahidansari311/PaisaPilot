@@ -2,9 +2,6 @@ import 'react-native-url-polyfill/auto';
 import { createClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// These values are intentionally public (Supabase anon key is safe to ship).
-// They are kept here for simplicity; move to EAS environment secrets before
-// open-sourcing this repository.
 const SUPABASE_URL =
   process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://zsivxacdmgtzaqmbrhgh.supabase.co';
 const SUPABASE_ANON_KEY =
@@ -13,8 +10,7 @@ const SUPABASE_ANON_KEY =
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    // Persist auth sessions across app restarts using AsyncStorage.
-    // This prevents users from being silently logged out.
+
     storage: AsyncStorage,
     autoRefreshToken: true,
     persistSession: true,

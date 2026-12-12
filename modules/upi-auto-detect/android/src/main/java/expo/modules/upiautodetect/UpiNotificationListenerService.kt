@@ -31,9 +31,7 @@ class UpiNotificationListenerService : NotificationListenerService() {
         try {
           context.startActivity(popupIntent)
           return
-        } catch (_: Exception) {
-          // Fall back to heads-up notification if background activity start is restricted
-        }
+        } catch (_: Exception) {}
       }
 
       showHeadsUpNotification(context, parsed)

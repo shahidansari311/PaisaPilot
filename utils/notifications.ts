@@ -1,10 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
-/**
- * Schedule the daily 8 PM expense reminder on native dev clients and release APKs/IPAs.
- * Skipped on web and Expo Go on Android (SDK 53+ removed Android push/notification support in Expo Go).
- */
 export async function setupDailyReminder(): Promise<void> {
   if (Platform.OS === 'web') return;
   if (Platform.OS === 'android' && Constants.appOwnership === 'expo') return;

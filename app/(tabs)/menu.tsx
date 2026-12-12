@@ -37,7 +37,7 @@ export default function MenuScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <LinearGradient
         colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
@@ -60,9 +60,8 @@ export default function MenuScreen() {
       </LinearGradient>
 
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 24 }}>
-        
-        {/* User Profile Stub */}
-        <TouchableOpacity 
+
+        <TouchableOpacity
           onPress={() => router.push('/profile')}
           activeOpacity={0.8}
           style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 24 }}>
@@ -82,8 +81,8 @@ export default function MenuScreen() {
 
         <View style={{ backgroundColor: theme.card, borderRadius: 20, borderWidth: 1, borderColor: theme.border, overflow: 'hidden' }}>
           {menuItems.map((item, index) => (
-            <TouchableOpacity 
-              key={item.title} 
+            <TouchableOpacity
+              key={item.title}
               onPress={() => router.push(item.route as any)}
               activeOpacity={0.7}
               style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: theme.border }}
@@ -98,8 +97,8 @@ export default function MenuScreen() {
               <ChevronRight size={18} color={theme.muted} />
             </TouchableOpacity>
           ))}
-          
-          <TouchableOpacity 
+
+          <TouchableOpacity
             onPress={() => setShowDayPicker(true)}
             activeOpacity={0.7}
             style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}
@@ -117,13 +116,12 @@ export default function MenuScreen() {
 
       </ScrollView>
 
-      {/* Day Picker Modal */}
       <Modal visible={showDayPicker} transparent animationType="fade">
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
           <View style={{ backgroundColor: theme.card, borderRadius: 24, width: '100%', padding: 24, maxHeight: '80%' }}>
             <Text style={{ fontSize: 22, fontWeight: '900', color: theme.ink, marginBottom: 8, fontFamily: 'FjallaOne_400Regular' }}>Select Start Date</Text>
             <Text style={{ fontSize: 14, color: theme.muted, marginBottom: 20, fontFamily: 'FjallaOne_400Regular' }}>When do you get your salary or pocket money?</Text>
-            
+
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, paddingBottom: 20 }}>
               {Array.from({length: 31}, (_, i) => i + 1).map(day => (
                 <TouchableOpacity
@@ -143,8 +141,8 @@ export default function MenuScreen() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            
-            <TouchableOpacity 
+
+            <TouchableOpacity
               onPress={() => setShowDayPicker(false)}
               style={{ padding: 16, alignItems: 'center', backgroundColor: theme.surface, borderRadius: 16, marginTop: 10 }}
             >

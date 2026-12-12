@@ -14,8 +14,8 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { animateLayout } from '../../utils/animations';
 
 const IconMap: Record<string, any> = {
-  coffee: Coffee, car: Car, bag: ShoppingBag, book: Book, heart: Heart, 
-  file: FileText, smile: Smile, more: MoreHorizontal, briefcase: Briefcase, 
+  coffee: Coffee, car: Car, bag: ShoppingBag, book: Book, heart: Heart,
+  file: FileText, smile: Smile, more: MoreHorizontal, briefcase: Briefcase,
   laptop: Laptop, gift: Gift, smartphone: Smartphone, 'credit-card': CreditCard
 };
 
@@ -42,9 +42,9 @@ export default function Transactions() {
     try {
       const { start, end } = getMonthRange(date, monthStartDay);
       const allTx = await db.getAllAsync<TxWithCategory>(`
-        SELECT t.*, c.name as categoryName, c.icon as categoryIcon, c.color as categoryColor 
-        FROM transactions t 
-        LEFT JOIN categories c ON t.categoryId = c.id 
+        SELECT t.*, c.name as categoryName, c.icon as categoryIcon, c.color as categoryColor
+        FROM transactions t
+        LEFT JOIN categories c ON t.categoryId = c.id
         WHERE t.date >= ? AND t.date < ?
         ORDER BY date DESC
       `, [start, end]);
@@ -103,8 +103,7 @@ export default function Transactions() {
   const renderItem = useCallback(({ item }: { item: TxWithCategory }) => {
     const isExp = item.type === 'expense';
     const amountColor = isExp ? theme.danger : theme.success;
-    
-    // Category Fallbacks
+
     const catColor = item.categoryColor || amountColor;
     const initial = (item.note || 'T').charAt(0).toUpperCase();
     const IconComp = item.categoryIcon ? (IconMap[item.categoryIcon] || CircleDashed) : null;
@@ -132,7 +131,7 @@ export default function Transactions() {
         }}>
           {IconComp ? <IconComp size={22} color={catColor} strokeWidth={2.5} /> : <Text style={{ fontSize: 20, fontWeight: '900', color: catColor , fontFamily: 'FjallaOne_400Regular'}}>{initial}</Text>}
         </View>
-        
+
         <View style={{ flex: 1, marginRight: 10 }}>
           <Text style={{ fontSize: 16, fontWeight: '800', color: theme.ink, marginBottom: 4 , fontFamily: 'FjallaOne_400Regular'}} numberOfLines={1}>
             {item.note || 'Transaction'}
@@ -148,7 +147,7 @@ export default function Transactions() {
             </Text>
           </View>
         </View>
-        
+
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={{ fontSize: 17, fontWeight: '900', color: amountColor, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}>
             {isExp ? '−' : '+'}₹{item.amount.toLocaleString('en-IN')}
@@ -160,7 +159,7 @@ export default function Transactions() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <LinearGradient
         colors={theme.headerGradient}
         start={{ x: 0, y: 0 }}
@@ -180,16 +179,16 @@ export default function Transactions() {
             <Text style={{ fontSize: 32, fontWeight: '900', color: '#FFFFFF', letterSpacing: -1 , fontFamily: 'FjallaOne_400Regular'}}>History</Text>
             <Text style={{ fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.8)', marginTop: 4 , fontFamily: 'FjallaOne_400Regular'}}>View past transactions</Text>
           </View>
-          
+
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 20, padding: 4 }}>
             <TouchableOpacity onPress={prevMonth} style={{ padding: 6, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 16 }}>
               <ChevronLeft size={20} color="#FFFFFF" />
             </TouchableOpacity>
-            
+
             <Text style={{ marginHorizontal: 12, fontSize: 14, fontWeight: '800', color: '#FFFFFF', fontFamily: 'FjallaOne_400Regular', minWidth: 80, textAlign: 'center' }}>
               {getDisplayMonth(currentDate, monthStartDay)}
             </Text>
-            
+
             <TouchableOpacity onPress={nextMonth} disabled={isCurrentMonth} style={{ padding: 6, backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: 16, opacity: isCurrentMonth ? 0.3 : 1 }}>
               <ChevronRight size={20} color="#FFFFFF" />
             </TouchableOpacity>
@@ -197,13 +196,13 @@ export default function Transactions() {
         </View>
 
         <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 24, padding: 4, marginTop: 24 }}>
-          <TouchableOpacity 
+          <TouchableOpacity
             onPress={() => { animateLayout(); setViewMode('list'); }}
             activeOpacity={0.8}
             style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: viewMode === 'list' ? 'rgba(255,255,255,0.25)' : 'transparent', borderRadius: 20 }}>
             <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF', fontFamily: 'FjallaOne_400Regular' }}>List</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             onPress={() => { animateLayout(); setViewMode('report'); }}
             activeOpacity={0.8}
             style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: viewMode === 'report' ? 'rgba(255,255,255,0.25)' : 'transparent', borderRadius: 20 }}>
@@ -212,10 +211,9 @@ export default function Transactions() {
         </View>
       </LinearGradient>
 
-      {/* Content Area */}
       {viewMode === 'list' ? (
         <View style={{ flex: 1, marginHorizontal: 20, marginTop: 10 }}>
-          {/* Search & Type Filter */}
+
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 12, marginTop: 6, marginBottom: 10 }}>
             <Search size={16} color={theme.muted} />
             <TextInput
@@ -273,7 +271,6 @@ export default function Transactions() {
         </View>
       )}
 
-      {/* FAB */}
       <Link href="/add-transaction" asChild>
         <TouchableOpacity activeOpacity={0.85} style={{
           position: 'absolute', bottom: 24, right: 24,

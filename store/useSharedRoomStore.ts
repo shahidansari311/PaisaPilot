@@ -66,7 +66,7 @@ export const useSharedRoomStore = create<SharedRoomState>((set, get) => ({
 
   addRoom: async (room: LocalSharedRoom) => {
     const current = get().rooms;
-    // Don't add duplicate
+
     if (current.find(r => r.roomCode === room.roomCode)) return;
     const updated = [room, ...current];
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -77,7 +77,7 @@ export const useSharedRoomStore = create<SharedRoomState>((set, get) => ({
     const updated = get().rooms.filter(r => r.roomCode !== roomCode);
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     set({ rooms: updated });
-    // Also clear the cache for this room
+
     const currentCache = { ...get().cachedRoomData };
     delete currentCache[roomCode];
     await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(currentCache));

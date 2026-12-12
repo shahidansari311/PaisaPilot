@@ -14,8 +14,7 @@ export const exportTransactionsCSV = async (db: SQLiteDatabase, monthPrefix?: st
       : `SELECT * FROM transactions ORDER BY date ASC, createdAt ASC`;
     const params = monthPrefix ? [monthPrefix] : [];
     const transactions = await db.getAllAsync<Transaction>(query, params);
-    
-    // Fetch budget summary
+
     const currentMonth = monthPrefix || new Date().toISOString().substring(0, 7);
     const budgetRow = await db.getFirstAsync<{ amount: number }>(`SELECT amount FROM budgets WHERE period = 'monthly' AND month = ? LIMIT 1`, [currentMonth]);
     const budgetAmount = budgetRow?.amount || 0;
@@ -27,28 +26,26 @@ export const exportTransactionsCSV = async (db: SQLiteDatabase, monthPrefix?: st
     if (budgetAmount > 0) {
       csvString += `Budget,${budgetAmount}\nUsed,${totalUsed}\nRemaining,${remaining}\n\n`;
     }
-    
-    // Create CSV header
+
     csvString += 'Date,Description,Category,Type,Amount (INR),Running Balance (INR)\n';
-    
+
     let runningBalance = 0;
 
-    // Add rows
     transactions.forEach(tx => {
       const isExp = tx.type === 'expense';
       runningBalance += isExp ? -tx.amount : tx.amount;
-      
+
       const safeNote = tx.note ? `"${tx.note.replace(/"/g, '""')}"` : 'Transaction';
       const safeCategory = tx.categoryId || 'Uncategorized';
       const formattedDate = new Date(tx.date).toLocaleDateString('en-IN');
       const prefix = isExp ? '-' : '+';
-      
+
       csvString += `${formattedDate},${safeNote},${safeCategory},${tx.type.toUpperCase()},${prefix}${tx.amount},${runningBalance}\n`;
     });
 
     const file = new File(Paths.document, 'PaisaPilot_Statement.csv');
     file.write(csvString);
-    
+
     await shareFile(file.uri, 'text/comma-separated-values', 'public.comma-separated-values-text', 'PaisaPilot Statement');
   } catch (error) {
     console.error('CSV Export failed:', error);
@@ -63,8 +60,7 @@ export const exportTransactionsPDF = async (db: SQLiteDatabase, monthPrefix?: st
       : `SELECT * FROM transactions ORDER BY date DESC LIMIT 100`;
     const params = monthPrefix ? [monthPrefix] : [];
     const transactions = await db.getAllAsync<Transaction>(query, params);
-    
-    // Fetch budget summary
+
     const currentMonth = monthPrefix || new Date().toISOString().substring(0, 7);
     const budgetRow = await db.getFirstAsync<{ amount: number }>(`SELECT amount FROM budgets WHERE period = 'monthly' AND month = ? LIMIT 1`, [currentMonth]);
     const budgetAmount = budgetRow?.amount || 0;
@@ -99,7 +95,7 @@ export const exportTransactionsPDF = async (db: SQLiteDatabase, monthPrefix?: st
         <body>
           <h1>PaisaPilot Report</h1>
           <p>Generated on ${new Date().toLocaleString()}</p>
-          
+
           ${budgetAmount > 0 ? `
           <div style="background-color: #f8fafc; padding: 20px; border-radius: 12px; margin-bottom: 24px; display: flex; justify-content: space-between; border: 1px solid #e2e8f0;">
             <div>
@@ -150,7 +146,6 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
     const participants = await db.getAllAsync<{id: string, name: string}>('SELECT * FROM split_participants WHERE groupId = ?', [groupId]);
     const expenses = await db.getAllAsync<{id: string, paidBy: string, totalAmount: number, description: string, createdAt: string}>('SELECT * FROM split_expenses WHERE groupId = ? ORDER BY createdAt DESC', [groupId]);
 
-    // Calculate Settlements
     const balances: Record<string, number> = {};
     participants.forEach(p => balances[p.id] = 0);
 
@@ -161,10 +156,10 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
         balances[exp.paidBy] += exp.totalAmount;
       }
       const shares = await db.getAllAsync<{participantId: string, owedAmount: number}>('SELECT * FROM split_shares WHERE expenseId = ?', [exp.id]);
-      
+
       const payerName = participants.find(p => p.id === exp.paidBy)?.name || 'Unknown';
       const includedNames = shares.map(s => participants.find(p => p.id === s.participantId)?.name || 'Unknown').join(', ');
-      
+
       expenseDetailsHTML += `
         <div style="border-bottom: 1px solid #e2e8f0; padding: 12px 0;">
           <div style="display: flex; justify-content: space-between; align-items: baseline;">
@@ -185,24 +180,24 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
 
     const debtors = Object.keys(balances).filter(k => balances[k] < -0.01).map(k => ({ id: k, amount: -balances[k] })).sort((a,b) => b.amount - a.amount);
     const creditors = Object.keys(balances).filter(k => balances[k] > 0.01).map(k => ({ id: k, amount: balances[k] })).sort((a,b) => b.amount - a.amount);
-    
+
     let settlementsHTML = '';
     let i = 0, j = 0;
     while (i < debtors.length && j < creditors.length) {
       const settleAmount = Math.min(debtors[i].amount, creditors[j].amount);
       const fromName = participants.find(p => p.id === debtors[i].id)?.name || 'Unknown';
       const toName = participants.find(p => p.id === creditors[j].id)?.name || 'Unknown';
-      
+
       settlementsHTML += `
         <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9;">
           <span style="color: #0f172a;"><strong>${fromName}</strong> owes <strong>${toName}</strong></span>
           <span style="color: #f43f5e; font-weight: bold;">₹${settleAmount.toFixed(2)}</span>
         </div>
       `;
-      
+
       debtors[i].amount -= settleAmount;
       creditors[j].amount -= settleAmount;
-      
+
       if (debtors[i].amount < 0.01) i++;
       if (creditors[j].amount < 0.01) j++;
     }
@@ -223,7 +218,7 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
         <body>
           <h1>${group.name} - Split Report</h1>
           <p style="color: #64748b; margin-top: 0;">Generated on ${new Date().toLocaleString()}</p>
-          
+
           <div class="section">
             <h2>Settlements (Who owes who)</h2>
             <div style="background-color: #f8fafc; padding: 16px; border-radius: 12px; border: 1px solid #e2e8f0;">
@@ -235,7 +230,7 @@ export const exportSplitGroupPDF = async (db: SQLiteDatabase, groupId: string) =
             <h2>Expense Breakdown</h2>
             ${expenseDetailsHTML}
           </div>
-          
+
           <p style="margin-top: 40px; font-size: 12px; color: #94a3b8; text-align: center;">Powered by PaisaPilot Split Expenses</p>
         </body>
       </html>
@@ -344,8 +339,7 @@ export const exportLiveGroupPDF = async (
 const shareFile = async (uri: string, mimeType: string, uti: string, title: string) => {
   if (await Sharing.isAvailableAsync()) {
     try {
-      // Always copy to cacheDirectory first — expo-print saves to its own
-      // internal cache dir which the Android FileProvider can't expose.
+
       const fileName = uri.split('/').pop() || `export_${Date.now()}.pdf`;
       const sourceFile = new File(uri);
       const destFile = new File(Paths.cache, fileName);
@@ -353,7 +347,7 @@ const shareFile = async (uri: string, mimeType: string, uti: string, title: stri
       try {
         await sourceFile.copy(destFile, { overwrite: true });
       } catch {
-        // If copy also fails, try base64 round-trip as last resort
+
         const base64 = await sourceFile.base64();
         destFile.write(base64, { encoding: 'base64' });
       }
@@ -367,4 +361,3 @@ const shareFile = async (uri: string, mimeType: string, uti: string, title: stri
     throw new Error('Sharing is not available on this platform.');
   }
 };
-

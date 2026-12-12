@@ -29,16 +29,12 @@ function extractAmountFromLine(line: string): number | null {
   return null;
 }
 
-/**
- * Extract merchant name and total amount from raw receipt OCR text.
- */
 export function parseReceiptOcrText(rawText: string): ParsedReceipt {
   const lines = rawText
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // 1. Check UPI payment screenshot phrasing first ("Paid to Swiggy", "To: Zomato")
   let merchant = '';
   for (const line of lines.slice(0, 10)) {
     const upiMatch = line.match(/^(?:paid\s+to|payment\s+to|paying|to\s*:)\s+(.+)$/i);
@@ -51,7 +47,6 @@ export function parseReceiptOcrText(rawText: string): ParsedReceipt {
     }
   }
 
-  // 2. Otherwise merchant is typically among the first non-numeric header lines
   if (!merchant) {
     for (const line of lines.slice(0, 6)) {
       if (/[A-Za-z]{3,}/.test(line) && !IGNORED_HEADER_RE.test(line)) {
@@ -64,7 +59,6 @@ export function parseReceiptOcrText(rawText: string): ParsedReceipt {
     }
   }
 
-  // 3. Prefer explicit Grand Total / Net Payable / Total lines (also check next line if label is alone)
   let totalAmount: number | null = null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i];
@@ -80,7 +74,6 @@ export function parseReceiptOcrText(rawText: string): ParsedReceipt {
     }
   }
 
-  // 4. Fallback: largest explicitly currency-prefixed number (handles "₹450" in UPI screenshots)
   if (totalAmount === null) {
     const currencyMatches = rawText.matchAll(/(?:₹|Rs\.?|INR)\s*([\d,]+(?:\.\d{1,2})?)/gi);
     let maxVal = 0;
@@ -91,7 +84,6 @@ export function parseReceiptOcrText(rawText: string): ParsedReceipt {
     if (maxVal > 0) totalAmount = maxVal;
   }
 
-  // 5. Final fallback: largest decimal currency-like number in the receipt
   if (totalAmount === null) {
     const matches = rawText.matchAll(/([\d,]+\.\d{2})/g);
     let maxVal = 0;

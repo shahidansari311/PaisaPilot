@@ -5,9 +5,6 @@ export interface UpiPaymentParams {
   note?: string;
 }
 
-/**
- * Extract a clean 10-digit Indian mobile number if present, otherwise return null.
- */
 export function extractTenDigitMobile(rawPhone?: string | null): string | null {
   if (!rawPhone) return null;
   const digits = rawPhone.replace(/\D/g, '');
@@ -17,10 +14,6 @@ export function extractTenDigitMobile(rawPhone?: string | null): string | null {
   return null;
 }
 
-/**
- * Normalize an Indian phone number to 10-digit national format (without +91 / 0 prefix)
- * and return the E.164 digits without `+` (`91XXXXXXXXXX`) for wa.me / whatsapp:// links.
- */
 export function normalizeWhatsAppPhone(rawPhone?: string | null): string | null {
   if (!rawPhone) return null;
   const tenDigit = extractTenDigitMobile(rawPhone);
@@ -29,9 +22,6 @@ export function normalizeWhatsAppPhone(rawPhone?: string | null): string | null 
   return digits.length >= 10 ? digits : null;
 }
 
-/**
- * Build a standard NPCI UPI deep-link URI (`upi://pay?...`).
- */
 export function buildUpiPaymentUri({ upiId, payeeName, amount, note }: UpiPaymentParams): string {
   const cleanId = upiId.trim();
   const cleanAmount = Math.max(0, amount).toFixed(2);
@@ -47,10 +37,6 @@ export function buildUpiPaymentUri({ upiId, payeeName, amount, note }: UpiPaymen
   return `upi://pay?${params.toString()}`;
 }
 
-/**
- * Build a UPI deep-link directly from a saved 10-digit mobile number (`<mobile>@upi`).
- * Returns null if no valid 10-digit mobile number is present.
- */
 export function buildPhoneUpiUri({
   phone,
   payeeName,

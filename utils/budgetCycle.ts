@@ -19,10 +19,6 @@ export function getCycleMonthKey(referenceDate: Date, monthStartDay: number): {
   return { month, start, end };
 }
 
-/**
- * Fetch the overall monthly budget for the active billing cycle,
- * automatically carrying forward the most recent previous monthly budget if none exists yet.
- */
 export async function getOrCarryOverMonthlyBudget(
   db: SQLiteDatabase,
   referenceDate: Date,

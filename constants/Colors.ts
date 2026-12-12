@@ -67,7 +67,6 @@ export const Typography = {
   bodyBold: 'Inter_700Bold',
 } as const;
 
-// Define standard gradient directions
 export const Gradients = {
   diagonal: { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } },
   horizontal: { start: { x: 0, y: 0 }, end: { x: 1, y: 0 } },

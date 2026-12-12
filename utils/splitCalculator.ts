@@ -29,10 +29,6 @@ export interface SettlementTransfer {
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
-/**
- * Distribute `totalAmount` across `participantIds` according to `splitType`,
- * absorbing any floating-point rounding remainder onto the first participant.
- */
 export function computeSharesForExpense(
   totalAmount: number,
   participantIds: string[],
@@ -106,7 +102,6 @@ export function computeSharesForExpense(
     return { shares };
   }
 
-  // splitType === 'shares'
   let weightSum = 0;
   for (const id of participantIds) {
     const w = Number(values[id] ?? 1);
@@ -132,11 +127,6 @@ export function computeSharesForExpense(
   return { shares };
 }
 
-/**
- * Compute transfers needed to settle a group.
- * When `simplify` is true (default), performs greedy debt simplification.
- * When `simplify` is false, nets only direct pairs (who paid for whom).
- */
 export function calculateGroupSettlements(
   participants: SplitParticipantInfo[],
   expenses: SplitExpenseInput[],
@@ -157,7 +147,7 @@ export function calculateGroupSettlements(
             ? [s.participantId, exp.paidBy]
             : [exp.paidBy, s.participantId];
         const key = `${a}__${b}`;
-        const sign = s.participantId === a ? 1 : -1; // positive => a owes b
+        const sign = s.participantId === a ? 1 : -1;
         pairNet[key] = round2((pairNet[key] || 0) + sign * s.owedAmount);
       }
     }
@@ -227,9 +217,6 @@ export function calculateGroupSettlements(
   return results;
 }
 
-/**
- * Compute per-member net balances for a group (positive = owed money, negative = owes money).
- */
 export function calculateGroupMemberBalances(
   participants: SplitParticipantInfo[],
   expenses: SplitExpenseInput[],
@@ -256,11 +243,6 @@ export function calculateGroupMemberBalances(
   return balances;
 }
 
-/**
- * Given "member `fromId` paid `amount`", automatically distribute that payment across
- * the group's creditors (highest owed first), falling back to equal distribution across
- * remaining members if `amount` exceeds outstanding positive balances.
- */
 export function allocateSettlementPayment(
   fromId: string,
   amount: number,
@@ -293,8 +275,6 @@ export function allocateSettlementPayment(
     }
   }
 
-  // If the payer paid more than total positive creditor balances (or everyone was settled),
-  // split any excess equally among the other participants so the full payment is tracked.
   if (remaining > 0.01) {
     const base = Math.floor((remaining / others.length) * 100) / 100;
     let extraAssigned = 0;
@@ -318,9 +298,6 @@ export function allocateSettlementPayment(
     }));
 }
 
-/**
- * Compute per-member net balances for a Shared Room from pending entries.
- */
 export function calculateSharedRoomBalances(
   entries: Pick<SharedRoomEntry, 'paidByMemberId' | 'amount' | 'isPaid'>[],
   memberIds: string[]

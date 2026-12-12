@@ -25,8 +25,6 @@ const transactionSchema = z.object({
 });
 type TransactionForm = z.infer<typeof transactionSchema>;
 
-
-
 const todayStr = () => getLocalDateString();
 
 export default function AddTransaction() {
@@ -37,10 +35,10 @@ export default function AddTransaction() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState('default-wallet');
   const [isEditing, setIsEditing] = useState(false);
-  
+
   const [showCatModal, setShowCatModal] = useState(false);
   const [newCatName, setNewCatName] = useState('');
-  
+
   const [isKeyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -154,12 +152,12 @@ export default function AddTransaction() {
   })();
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 20}
     >
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border, zIndex: 10 }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}
           style={{ marginRight: 14, backgroundColor: theme.surface, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}>
@@ -175,7 +173,6 @@ export default function AddTransaction() {
 
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} automaticallyAdjustKeyboardInsets={true} contentContainerStyle={{ paddingVertical: 20, paddingBottom: 100 }}>
 
-        {/* Type Toggle */}
         <View style={{ marginHorizontal: 20, backgroundColor: theme.surface, borderRadius: 18, padding: 5, flexDirection: 'row', borderWidth: 1, borderColor: theme.border, marginBottom: 20 }}>
           {(['expense', 'income'] as const).map(type => {
             const isActive = selectedType === type;
@@ -191,7 +188,6 @@ export default function AddTransaction() {
           })}
         </View>
 
-        {/* Amount */}
         <View style={{ marginHorizontal: 20, backgroundColor: theme.card, borderRadius: 22, padding: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 16 }}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 14 , fontFamily: 'FjallaOne_400Regular'}}>How much?</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -205,7 +201,6 @@ export default function AddTransaction() {
           {errors.amount && <Text style={{ color: theme.danger, fontSize: 12, fontWeight: '600', marginTop: 6 , fontFamily: 'FjallaOne_400Regular'}}>{errors.amount.message}</Text>}
         </View>
 
-        {/* Note */}
         <View style={{ marginHorizontal: 20, backgroundColor: theme.card, borderRadius: 22, padding: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 16 }}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 , fontFamily: 'FjallaOne_400Regular'}}>What was it for?</Text>
           <Controller control={control} name="note" render={({ field: { onChange, value } }) => (
@@ -215,7 +210,6 @@ export default function AddTransaction() {
           )} />
         </View>
 
-        {/* Date */}
         <View style={{ marginHorizontal: 20, backgroundColor: theme.card, borderRadius: 22, padding: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
             <Calendar size={16} color={theme.primary} />
@@ -230,7 +224,7 @@ export default function AddTransaction() {
             <TextInput style={{ fontSize: 18, fontWeight: '800', color: theme.ink, padding: 0, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}
               placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} value={value} onChangeText={onChange} keyboardType="numeric" />
           )} />
-          {/* Quick shortcuts */}
+
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
             {[
               { label: 'Today', val: todayStr() },
@@ -246,7 +240,6 @@ export default function AddTransaction() {
           </View>
         </View>
 
-        {/* Account / Wallet Selector */}
         {accounts.length > 1 && (
           <View style={{ marginHorizontal: 20, marginBottom: 20 }}>
             <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 , fontFamily: 'FjallaOne_400Regular'}}>Account</Text>
@@ -264,7 +257,6 @@ export default function AddTransaction() {
           </View>
         )}
 
-        {/* Category */}
         <View style={{ marginHorizontal: 20, marginBottom: 32 }}>
           <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 14 , fontFamily: 'FjallaOne_400Regular'}}>Category (optional)</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -286,7 +278,6 @@ export default function AddTransaction() {
         </View>
       </ScrollView>
 
-      {/* Custom Category Modal */}
       <Modal visible={showCatModal} animationType="fade" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: 24 }}>
@@ -314,7 +305,6 @@ export default function AddTransaction() {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Submit */}
       {(!isKeyboardVisible || Platform.OS === 'ios') && (
         <View style={{ paddingHorizontal: 20, paddingVertical: 16, paddingBottom: 36, borderTopWidth: 1, borderTopColor: theme.border, backgroundColor: theme.card }}>
           <TouchableOpacity onPress={handleSubmit(onSubmit as any)} activeOpacity={0.85}

@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Dimensions } from 'react-native';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
-  withSpring, 
-  withDelay, 
-  runOnJS 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  withDelay,
+  runOnJS
 } from 'react-native-reanimated';
 
 const { width, height } = Dimensions.get('window');
@@ -22,18 +22,16 @@ export default function AnimatedSplashScreen({ onAnimationFinish }: Props) {
   const textOpacity = useSharedValue(0);
 
   useEffect(() => {
-    // 1. Scale up logo / text slightly and fade in
+
     scale.value = withSpring(1, { damping: 12, stiffness: 100 });
     translateY.value = withSpring(0, { damping: 12, stiffness: 100 });
     textOpacity.value = withTiming(1, { duration: 600 });
 
-    // 2. Wait, then fade entire screen out
     opacity.value = withDelay(
       1500, // hold for 1.5 seconds
       withTiming(0, { duration: 400 })
     );
 
-    // 3. Fallback standard timeout to ensure unmount fires and unblocks touch events
     const timer = setTimeout(() => {
       onAnimationFinish();
     }, 2100);

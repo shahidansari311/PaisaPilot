@@ -6,7 +6,7 @@ const STORAGE_KEY = 'live_split_groups';
 const CACHE_KEY = 'live_split_cache';
 
 export interface LocalLiveGroup {
-  groupId: string; // Room Code
+  groupId: string;
   myMemberId: string;
   myName: string;
   groupName: string;
@@ -66,7 +66,7 @@ export const useLiveSplitStore = create<LiveSplitState>((set, get) => ({
 
   addGroup: async (group: LocalLiveGroup) => {
     const current = get().groups;
-    // Don't add duplicate
+
     if (current.find(r => r.groupId === group.groupId)) return;
     const updated = [group, ...current];
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
@@ -77,7 +77,7 @@ export const useLiveSplitStore = create<LiveSplitState>((set, get) => ({
     const updated = get().groups.filter(r => r.groupId !== groupId);
     await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     set({ groups: updated });
-    // Also clear cache for this group
+
     const currentCache = { ...get().cachedGroupData };
     delete currentCache[groupId];
     await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(currentCache));

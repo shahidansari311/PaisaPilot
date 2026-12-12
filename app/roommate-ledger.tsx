@@ -17,9 +17,8 @@ export default function RoommateLedgerDetail() {
 
   const [ledger, setLedger] = useState<LedgerType | null>(null);
   const [entries, setEntries] = useState<RoommateEntry[]>([]);
-  const [netBalance, setNetBalance] = useState(0); // positive = roommate owes you
+  const [netBalance, setNetBalance] = useState(0);
 
-  // Modal state
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formPaidBy, setFormPaidBy] = useState<'me' | 'roommate'>('me');
@@ -39,14 +38,13 @@ export default function RoommateLedgerDetail() {
         ),
       ]);
 
-      // Calculate net balance (only pending entries)
       let net = 0;
       for (const entry of e) {
         if (entry.isPaid) continue;
         if (entry.paidBy === 'me') {
-          net += entry.amount; // roommate owes me
+          net += entry.amount;
         } else {
-          net -= entry.amount; // I owe roommate
+          net -= entry.amount;
         }
       }
 
@@ -170,7 +168,7 @@ export default function RoommateLedgerDetail() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
           <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={{ marginRight: 12, padding: 4 }}>
@@ -190,7 +188,6 @@ export default function RoommateLedgerDetail() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
 
-        {/* Net Balance Hero Card */}
         <View style={{
           backgroundColor: netBalance >= 0 ? theme.success + '14' : theme.danger + '14',
           borderRadius: 20, padding: 20, marginBottom: 20,
@@ -226,7 +223,6 @@ export default function RoommateLedgerDetail() {
           )}
         </View>
 
-        {/* Quick Stats */}
         <View style={{ flexDirection: 'row', gap: 12, marginBottom: 24 }}>
           <View style={{ flex: 1, backgroundColor: theme.card, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: theme.border }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
@@ -248,13 +244,11 @@ export default function RoommateLedgerDetail() {
           </View>
         </View>
 
-        {/* Entries Header */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <Text style={{ fontSize: 16, fontWeight: '900', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>Entries</Text>
           <Text style={{ fontSize: 12, fontWeight: '700', color: theme.muted , fontFamily: 'FjallaOne_400Regular'}}>Long press to manage</Text>
         </View>
 
-        {/* Entry List */}
         {entries.length === 0 ? (
           <View style={{ backgroundColor: theme.card, borderRadius: 20, padding: 32, alignItems: 'center', borderWidth: 1, borderColor: theme.border, borderStyle: 'dashed' }}>
             <Receipt size={32} color={theme.primary} style={{ marginBottom: 12 }} />
@@ -283,7 +277,7 @@ export default function RoommateLedgerDetail() {
                     opacity: isPaid ? 0.45 : 1,
                   }}
                 >
-                  {/* Paid/Pending icon */}
+
                   <View style={{ marginRight: 12 }}>
                     {isPaid ? (
                       <CheckCircle size={22} color={theme.success} />
@@ -292,7 +286,6 @@ export default function RoommateLedgerDetail() {
                     )}
                   </View>
 
-                  {/* Who paid badge */}
                   <View style={{
                     width: 40, height: 40, borderRadius: 20, marginRight: 12,
                     backgroundColor: entryColor + '15', alignItems: 'center', justifyContent: 'center',
@@ -304,7 +297,6 @@ export default function RoommateLedgerDetail() {
                     )}
                   </View>
 
-                  {/* Description + meta */}
                   <View style={{ flex: 1, marginRight: 10 }}>
                     <Text style={{ fontSize: 15, fontWeight: '700', color: theme.ink, marginBottom: 3, textDecorationLine: isPaid ? 'line-through' : 'none' , fontFamily: 'FjallaOne_400Regular'}} numberOfLines={1}>
                       {entry.description}
@@ -321,7 +313,6 @@ export default function RoommateLedgerDetail() {
                     </View>
                   </View>
 
-                  {/* Amount */}
                   <Text style={{ fontSize: 16, fontWeight: '900', color: entryColor, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}>
                     ₹{entry.amount.toLocaleString('en-IN')}
                   </Text>
@@ -334,7 +325,6 @@ export default function RoommateLedgerDetail() {
         <View style={{ height: 24 }} />
       </ScrollView>
 
-      {/* FAB */}
       <TouchableOpacity onPress={openAddModal} activeOpacity={0.85} style={{
         position: 'absolute', bottom: 32, right: 20,
         width: 56, height: 56, borderRadius: 28,
@@ -352,7 +342,6 @@ export default function RoommateLedgerDetail() {
         </LinearGradient>
       </TouchableOpacity>
 
-      {/* Add/Edit Entry Modal */}
       <Modal visible={showModal} animationType="slide" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>
@@ -364,7 +353,6 @@ export default function RoommateLedgerDetail() {
               </TouchableOpacity>
             </View>
 
-            {/* Who Paid Toggle */}
             <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Who paid?</Text>
             <View style={{ backgroundColor: theme.surface, borderRadius: 18, padding: 5, flexDirection: 'row', borderWidth: 1, borderColor: theme.border, marginBottom: 20 }}>
               {(['me', 'roommate'] as const).map(opt => {
@@ -381,7 +369,6 @@ export default function RoommateLedgerDetail() {
               })}
             </View>
 
-            {/* Description */}
             <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>What was it for?</Text>
             <TextInput
               style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 14, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16, fontWeight: '600' }}
@@ -391,7 +378,6 @@ export default function RoommateLedgerDetail() {
               onChangeText={setFormDesc}
             />
 
-            {/* Amount */}
             <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Amount (₹)</Text>
             <TextInput
               style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 14, padding: 14, color: formPaidBy === 'me' ? theme.success : theme.danger, fontSize: 24, fontWeight: '900', marginBottom: 16, fontVariant: ['tabular-nums'] }}
@@ -402,7 +388,6 @@ export default function RoommateLedgerDetail() {
               onChangeText={setFormAmount}
             />
 
-            {/* Date */}
             <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Date (YYYY-MM-DD)</Text>
             <TextInput
               style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 14, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 10, fontWeight: '600' }}
@@ -411,7 +396,7 @@ export default function RoommateLedgerDetail() {
               value={formDate}
               onChangeText={setFormDate}
             />
-            {/* Quick date shortcuts */}
+
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 24, flexWrap: 'wrap' }}>
               {[
                 { label: 'Today', offset: 0 },
@@ -431,7 +416,6 @@ export default function RoommateLedgerDetail() {
               })}
             </View>
 
-            {/* Save */}
             <TouchableOpacity onPress={saveEntry} activeOpacity={0.85}
               style={{ borderRadius: 18, overflow: 'hidden' }}>
               <LinearGradient

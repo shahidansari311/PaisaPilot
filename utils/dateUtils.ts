@@ -44,7 +44,7 @@ export function getMonthRange(referenceDate: Date, startDay: number): { start: s
   const effectiveStartDayThisMonth = Math.min(startDay, maxDaysInCurrentMonth);
 
   if (currentDay < effectiveStartDayThisMonth) {
-    // We are in the "previous" billing month
+
     startMonth -= 1;
     if (startMonth < 0) {
       startMonth = 11;
@@ -54,7 +54,7 @@ export function getMonthRange(referenceDate: Date, startDay: number): { start: s
 
   const maxDaysInStartMonth = new Date(startYear, startMonth + 1, 0).getDate();
   const actualStartDay = Math.min(startDay, maxDaysInStartMonth);
-  
+
   const maxDaysInEndMonth = new Date(startYear, startMonth + 2, 0).getDate();
   const actualEndDay = Math.min(startDay, maxDaysInEndMonth);
 

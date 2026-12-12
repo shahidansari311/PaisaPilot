@@ -44,7 +44,7 @@ export default function CalendarScreen() {
 
   const loadMonthData = async (year: number, month: number) => {
     try {
-      // Build YYYY-MM prefix
+
       const mm = String(month + 1).padStart(2, '0');
       const prefix = `${year}-${mm}`;
       const rows = await db.getAllAsync<{ day: string; type: string; total: number; count: number }>(
@@ -131,7 +131,6 @@ export default function CalendarScreen() {
     );
   };
 
-  // Build calendar grid
   const firstDay = new Date(viewYear, viewMonth, 1).getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const calCells: (number | null)[] = [
@@ -145,19 +144,18 @@ export default function CalendarScreen() {
   const formatDateStr = (day: number) =>
     `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  // Month totals
   const monthExpense = Object.values(monthData).reduce((s, d) => s + d.totalExpense, 0);
   const monthIncome = Object.values(monthData).reduce((s, d) => s + d.totalIncome, 0);
 
   const addForDate = () => {
-    // Navigate to add transaction with selected date pre-filled via search param
+
     const date = selectedDate || todayStr;
     router.push({ pathname: '/add-transaction', params: { prefillDate: date } } as any);
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <View>
           <Text style={{ fontSize: 20, fontWeight: '700', color: theme.ink, letterSpacing: -0.5 , fontFamily: 'FjallaOne_400Regular'}}>Calendar</Text>
@@ -171,7 +169,6 @@ export default function CalendarScreen() {
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 60 }}>
 
-        {/* Month Navigator */}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 }}>
           <TouchableOpacity onPress={() => goMonth(-1)} activeOpacity={0.7}
             style={{ backgroundColor: theme.card, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: theme.border }}>
@@ -187,7 +184,6 @@ export default function CalendarScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Month Summary */}
         <View style={{ flexDirection: 'row', marginHorizontal: 16, gap: 12, marginBottom: 16 }}>
           <View style={{ flex: 1, backgroundColor: theme.card, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: theme.border }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
@@ -209,9 +205,8 @@ export default function CalendarScreen() {
           </View>
         </View>
 
-        {/* Calendar Grid */}
         <View style={{ marginHorizontal: 16, backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, padding: 10, marginBottom: 16 }}>
-          {/* Day Labels */}
+
           <View style={{ flexDirection: 'row', marginBottom: 4 }}>
             {DAYS.map(d => (
               <View key={d} style={{ flex: 1, alignItems: 'center', paddingVertical: 4 }}>
@@ -220,7 +215,6 @@ export default function CalendarScreen() {
             ))}
           </View>
 
-          {/* Grid Rows */}
           {Array.from({ length: calCells.length / 7 }, (_, rowIdx) => (
             <View key={rowIdx} style={{ flexDirection: 'row' }}>
               {calCells.slice(rowIdx * 7, rowIdx * 7 + 7).map((day, colIdx) => {
@@ -247,14 +241,14 @@ export default function CalendarScreen() {
                         color: isSelected ? '#fff' : isToday ? theme.primary : isFuture ? theme.muted + '60' : theme.ink,
                       }}>{day}</Text>
                     </View>
-                    {/* Spending dots */}
+
                     {hasData && !isSelected && (
                       <View style={{ flexDirection: 'row', gap: 2, marginTop: 2 }}>
                         {isExpenseDay && <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: theme.danger }} />}
                         {isIncomeDay && <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: theme.success }} />}
                       </View>
                     )}
-                    {/* Selected: mini spend label */}
+
                     {isSelected && data && (
                       <Text style={{ fontSize: 7, fontWeight: '800', color: theme.primary, marginTop: 1 , fontFamily: 'FjallaOne_400Regular'}}>
                         ₹{Math.round(data.totalExpense)}
@@ -267,10 +261,9 @@ export default function CalendarScreen() {
           ))}
         </View>
 
-        {/* Day Detail Panel */}
         {selectedDate && (
           <View style={{ marginHorizontal: 16, backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 16 }}>
-            {/* Panel Header */}
+
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
               <View>
                 <Text style={{ fontSize: 16, fontWeight: '900', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>
@@ -304,7 +297,6 @@ export default function CalendarScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Transactions for the day */}
             {dayTransactions.length === 0 ? (
               <View style={{ padding: 24, alignItems: 'center' }}>
                 <Text style={{ fontSize: 14, fontWeight: '700', color: theme.ink, marginBottom: 4 , fontFamily: 'FjallaOne_400Regular'}}>Nothing here</Text>
@@ -317,7 +309,7 @@ export default function CalendarScreen() {
                 const isExp = tx.type === 'expense';
                 const color = isExp ? theme.danger : theme.success;
                 return (
-                  <TouchableOpacity key={tx.id} 
+                  <TouchableOpacity key={tx.id}
                     onLongPress={() => handleAction(tx.id)} delayLongPress={350} activeOpacity={0.7}
                     style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: i < dayTransactions.length - 1 ? 1 : 0, borderBottomColor: theme.border }}>
                     <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
@@ -341,7 +333,6 @@ export default function CalendarScreen() {
           </View>
         )}
 
-        {/* Legend */}
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24, marginBottom: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: theme.danger }} />
@@ -354,7 +345,6 @@ export default function CalendarScreen() {
         </View>
       </ScrollView>
 
-      {/* Global FAB to add today */}
       <TouchableOpacity onPress={addForDate} activeOpacity={0.85} style={{
         position: 'absolute', bottom: 32, right: 24,
         shadowColor: theme.primary, shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 12

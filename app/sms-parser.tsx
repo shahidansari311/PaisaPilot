@@ -62,8 +62,8 @@ export default function SmsParser() {
   const txColor = parsed?.type === 'expense' ? theme.danger : theme.success;
 
   return (
-      <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+      <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
@@ -76,7 +76,6 @@ export default function SmsParser() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16 }} showsVerticalScrollIndicator={false}>
 
-        {/* Info banner */}
         <View style={{ backgroundColor: theme.primary + '15', borderRadius: 12, padding: 12, marginBottom: 16, flexDirection: 'row', gap: 10 }}>
           <MessageSquare size={16} color={theme.primary} />
           <View style={{ flex: 1 }}>
@@ -87,7 +86,6 @@ export default function SmsParser() {
           </View>
         </View>
 
-        {/* SMS Input */}
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, marginBottom: 16, overflow: 'hidden' }}>
           <TextInput
             style={{ padding: 14, color: theme.ink, fontSize: 13, minHeight: 100, textAlignVertical: 'top', lineHeight: 20, fontWeight: '500' }}
@@ -99,7 +97,6 @@ export default function SmsParser() {
           />
         </View>
 
-        {/* Parse button */}
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
           <TouchableOpacity onPress={handleReset} activeOpacity={0.7}
             style={{ backgroundColor: theme.surface, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 16, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -119,7 +116,6 @@ export default function SmsParser() {
           </TouchableOpacity>
         </View>
 
-        {/* Parsed result card(s) */}
         {parsedList.length > 0 && (
           <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 2, borderColor: txColor + '50', overflow: 'hidden', marginBottom: 16 }}>
             <View style={{ height: 4, backgroundColor: txColor }} />

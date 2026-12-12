@@ -44,12 +44,12 @@ export default function BudgetScreen() {
   const [showCatModal, setShowCatModal] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState('');
   const [catLimitStr, setCatLimitStr] = useState('');
-  
+
   const { monthStartDay, loadSettings, loaded: settingsLoaded } = useSettingsStore();
 
-  useFocusEffect(useCallback(() => { 
+  useFocusEffect(useCallback(() => {
     if (!settingsLoaded) loadSettings(db);
-    else loadData(); 
+    else loadData();
   }, [settingsLoaded, monthStartDay]));
 
   const loadData = async () => {
@@ -58,7 +58,6 @@ export default function BudgetScreen() {
       const b = await getOrCarryOverMonthlyBudget(db, new Date(), monthStartDay, true);
       setBudget(b || null);
 
-      // Check debt toggle
       const setting = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'include_debt_in_stats'`);
       const includeDebt = setting?.value === 'true';
 
@@ -68,21 +67,20 @@ export default function BudgetScreen() {
       const incRow = await db.getFirstAsync<{ total: number }>(
         `SELECT SUM(amount) as total FROM transactions WHERE type = 'income' AND date >= ? AND date < ?`, [start, end]
       );
-      
+
       let totalExpense = expRow?.total || 0;
       let totalIncome = incRow?.total || 0;
 
       if (includeDebt) {
         const lentRow = await db.getFirstAsync<{ total: number }>(`SELECT SUM(amount) as total FROM lend_records WHERE createdAt >= ? AND createdAt < ?`, [start, end]);
         const borrowRow = await db.getFirstAsync<{ total: number }>(`SELECT SUM(amount) as total FROM borrow_records WHERE createdAt >= ? AND createdAt < ?`, [start, end]);
-        
+
         totalExpense += (lentRow?.total || 0);
         totalIncome += (borrowRow?.total || 0);
       }
-      
+
       setStats({ totalExpense, totalIncome });
 
-      // Load category budgets for active cycle
       const { month } = getCycleMonthKey(new Date(), monthStartDay);
       const cats = await db.getAllAsync<Category>(`SELECT * FROM categories WHERE type = 'expense' ORDER BY name ASC`);
       setExpenseCats(cats);
@@ -182,12 +180,12 @@ export default function BudgetScreen() {
   const progressColor = pct >= 0.9 ? theme.danger : pct >= 0.7 ? theme.warning : theme.success;
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
     >
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}
           style={{ backgroundColor: theme.surface, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
@@ -207,7 +205,6 @@ export default function BudgetScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} showsVerticalScrollIndicator={false}>
 
-        {/* Set / Edit Budget */}
         {(!budget || editing) && (
           <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 14, marginBottom: 16, borderWidth: 2, borderColor: theme.primary + '40' }}>
             <Text style={{ fontSize: 14, fontWeight: '700', color: theme.ink, marginBottom: 12 , fontFamily: 'FjallaOne_400Regular'}}>
@@ -245,10 +242,9 @@ export default function BudgetScreen() {
           </View>
         )}
 
-        {/* Budget Overview */}
         {budget && !editing && (
           <>
-            {/* Main Budget Card */}
+
             <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: theme.border }}>
               <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 16 }}>
                 <View>
@@ -264,12 +260,10 @@ export default function BudgetScreen() {
                 </View>
               </View>
 
-              {/* Progress Bar */}
               <View style={{ height: 8, backgroundColor: theme.surface, borderRadius: 4, overflow: 'hidden', marginBottom: 16 }}>
                 <View style={{ height: 8, borderRadius: 4, backgroundColor: progressColor, width: `${Math.min(100, pct * 100)}%` }} />
               </View>
 
-              {/* Stats Row */}
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <View style={{ flex: 1, backgroundColor: theme.danger + '12', borderRadius: 12, padding: 10 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 }}>
@@ -312,7 +306,6 @@ export default function BudgetScreen() {
               )}
             </View>
 
-            {/* Daily Safe Spend */}
             {!isOverBudget && remaining > 0 && (() => {
               const { start, end } = getMonthRange(new Date(), monthStartDay);
               const endDate = new Date(end);
@@ -332,7 +325,6 @@ export default function BudgetScreen() {
               );
             })()}
 
-            {/* Remove budget */}
             <TouchableOpacity onPress={deleteBudget} activeOpacity={0.7}
               style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, borderRadius: 20, borderWidth: 1, borderColor: theme.danger + '40', backgroundColor: theme.danger + '08' }}>
               <Trash2 size={16} color={theme.danger} />
@@ -341,7 +333,6 @@ export default function BudgetScreen() {
           </>
         )}
 
-        {/* No budget placeholder */}
         {!budget && !editing && (
           <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 32, alignItems: 'center', borderWidth: 1, borderColor: theme.border, borderStyle: 'dashed', marginBottom: 20 }}>
             <Target size={40} color={theme.primary} style={{ marginBottom: 12 }} />
@@ -352,7 +343,6 @@ export default function BudgetScreen() {
           </View>
         )}
 
-        {/* Category Budgets */}
         <View style={{ marginTop: 20 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <Text style={{ fontSize: 15, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>Category Limits</Text>

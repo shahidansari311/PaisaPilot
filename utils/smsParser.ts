@@ -47,9 +47,6 @@ export function parseSMSText(text: string): ParsedSmsTransaction | null {
   };
 }
 
-/**
- * Parse one or multiple SMS messages pasted together (separated by blank lines or newlines).
- */
 export function parseSMSBatch(text: string): ParsedSmsTransaction[] {
   const blocks = text
     .split(/\n{2,}|\r\n{2,}/)
@@ -58,7 +55,7 @@ export function parseSMSBatch(text: string): ParsedSmsTransaction[] {
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
-      // If a single block has multiple lines each containing an amount, treat each line as its own SMS
+
       const amountLines = lines.filter((l) => /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(l));
       return amountLines.length > 1 ? lines : [block.trim()];
     })

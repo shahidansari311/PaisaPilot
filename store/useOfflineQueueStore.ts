@@ -85,7 +85,7 @@ export const useOfflineQueueStore = create<OfflineQueueState>((set, get) => ({
           if (error) throw error;
           flushed++;
         } else if (item.action === 'toggle_paid') {
-          // Skip temporary offline IDs that haven't been synced yet
+
           if (item.entryId.startsWith('offline-')) {
             flushed++;
             continue;

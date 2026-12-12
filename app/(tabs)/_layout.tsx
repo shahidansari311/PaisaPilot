@@ -49,7 +49,7 @@ function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDar
           justifyContent: 'center',
         }}
       >
-        <RNAnimated.View 
+        <RNAnimated.View
           style={{
             position: 'absolute',
             width: '100%',
@@ -60,15 +60,15 @@ function TabBarButton({ isFocused, onPress, onLongPress, routeName, theme, isDar
           }}
         />
 
-        <RNAnimated.View style={{ 
+        <RNAnimated.View style={{
           transform: [{
             translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [0, -4] })
           }]
         }}>
           <IconComponent size={22} color={iconColor} strokeWidth={2.5} />
         </RNAnimated.View>
-        
-        <RNAnimated.View 
+
+        <RNAnimated.View
           style={{
             position: 'absolute',
             bottom: 8,
@@ -116,7 +116,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
             ? options.title
             : route.name;
 
-        // Explicitly hide these routes from the custom tab bar
         const hiddenRoutes = ['settings', 'calendar'];
         if (hiddenRoutes.includes(route.name) || options.href === null) {
           return null;

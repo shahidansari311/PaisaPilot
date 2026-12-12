@@ -10,7 +10,7 @@
   import { LinearGradient } from 'expo-linear-gradient';
 
   function generateCode(): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // No I/1/O/0 for clarity
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let code = '';
     for (let i = 0; i < 6; i++) {
       code += chars.charAt(Math.floor(Math.random() * chars.length));
@@ -45,7 +45,7 @@
 
       setLoading(true);
       try {
-        // Check if code already exists in Supabase
+
         const { data: existingRoom } = await supabase
           .from('shared_rooms')
           .select('code')
@@ -61,7 +61,6 @@
         const memberId = `member_${Date.now()}`;
         const now = new Date().toISOString();
 
-        // Create room in Supabase
         const { error: roomError } = await supabase
           .from('shared_rooms')
           .insert({
@@ -73,7 +72,6 @@
 
         if (roomError) throw roomError;
 
-        // Add creator as member
         const { error: memberError } = await supabase
           .from('room_members')
           .insert({
@@ -85,7 +83,6 @@
 
         if (memberError) throw memberError;
 
-        // Save locally
         await addRoom({
           roomCode: code,
           myMemberId: memberId,
@@ -125,7 +122,6 @@
         const memberId = `member_${Date.now()}`;
         const now = new Date().toISOString();
 
-        // Add self as member in Supabase
         const { error: joinError } = await supabase
           .from('room_members')
           .insert({
@@ -137,7 +133,6 @@
 
         if (joinError) throw joinError;
 
-        // Save locally
         await addRoom({
           roomCode: code,
           myMemberId: memberId,
@@ -169,7 +164,6 @@
       }
     };
 
-    // ── Success Screen after creating ──
     if (createdCode) {
       return (
         <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -190,7 +184,6 @@
               Share this code with your roommate so they can join and start adding expenses together.
             </Text>
 
-            {/* Code Display */}
             <View style={{ backgroundColor: theme.card, borderRadius: 20, padding: 24, borderWidth: 2, borderColor: theme.primary + '40', marginBottom: 24, width: '100%', alignItems: 'center' }}>
               <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, textTransform: 'uppercase', letterSpacing: 2, marginBottom: 12 , fontFamily: 'FjallaOne_400Regular'}}>Room Code</Text>
               <Text style={{ fontSize: 36, fontWeight: '900', color: theme.primary, letterSpacing: 8, fontVariant: ['tabular-nums'] , fontFamily: 'FjallaOne_400Regular'}}>
@@ -199,7 +192,6 @@
               <Text style={{ fontSize: 13, fontWeight: '600', color: theme.muted, marginTop: 8 , fontFamily: 'FjallaOne_400Regular'}}>{roomName}</Text>
             </View>
 
-            {/* Actions */}
             <View style={{ width: '100%', marginBottom: 16 }}>
               <TouchableOpacity
                 onPress={shareCode}
@@ -238,7 +230,6 @@
       );
     }
 
-    // ── Choose Mode Screen ──
     if (mode === 'choose') {
       return (
         <View style={{ flex: 1, backgroundColor: theme.background }}>
@@ -252,7 +243,7 @@
             </View>
           </View>
           <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 40 }}>
-            {/* Hero */}
+
             <View style={{ alignItems: 'center', marginBottom: 40 }}>
               <View style={{ backgroundColor: theme.primary + '12', width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 16 }}>
                 <Cloud size={36} color={theme.primary} />
@@ -265,7 +256,6 @@
               </Text>
             </View>
 
-            {/* Create Card */}
             <TouchableOpacity onPress={() => setMode('create')} activeOpacity={0.8}
               style={{ backgroundColor: theme.card, borderRadius: 20, padding: 20, marginBottom: 14, borderWidth: 1.5, borderColor: theme.primary + '30', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ backgroundColor: theme.primary + '15', width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
@@ -279,7 +269,6 @@
               </View>
             </TouchableOpacity>
 
-            {/* Join Card */}
             <TouchableOpacity onPress={() => setMode('join')} activeOpacity={0.8}
               style={{ backgroundColor: theme.card, borderRadius: 20, padding: 20, borderWidth: 1.5, borderColor: theme.success + '30', flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ backgroundColor: theme.success + '15', width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
@@ -297,12 +286,11 @@
       );
     }
 
-    // ── Create / Join Forms ──
     const isCreate = mode === 'create';
 
     return (
-      <KeyboardAvoidingView 
-        style={{ flex: 1, backgroundColor: theme.background }} 
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: theme.background }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
       >
@@ -316,7 +304,7 @@
         </View>
 
         <ScrollView contentContainerStyle={{ padding: 24 }} keyboardShouldPersistTaps="handled">
-          {/* Display Name */}
+
           <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Your Display Name</Text>
           <TextInput
             style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 12, color: theme.ink, fontSize: 16, marginBottom: 20, fontWeight: '600' }}
@@ -329,7 +317,7 @@
 
           {isCreate && (
             <>
-              {/* Room Name */}
+
               <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Room Name</Text>
               <TextInput
                 style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 12, color: theme.ink, fontSize: 16, marginBottom: 20, fontWeight: '600' }}
@@ -339,7 +327,6 @@
                 onChangeText={setRoomName}
               />
 
-              {/* Custom Code (optional) */}
               <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Room Code (optional — leave blank for random)</Text>
               <View style={{ flexDirection: 'row', gap: 10, marginBottom: 8 }}>
                 <TextInput
@@ -364,7 +351,7 @@
 
           {!isCreate && (
             <>
-              {/* Enter Room Code */}
+
               <Text style={{ color: theme.muted, fontWeight: '700', marginBottom: 8, fontSize: 13 , fontFamily: 'FjallaOne_400Regular'}}>Room Code</Text>
               <TextInput
                 style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 12, padding: 12, color: theme.success, fontSize: 20, fontWeight: '900', letterSpacing: 6, marginBottom: 24, textAlign: 'center', textTransform: 'uppercase' }}
@@ -378,7 +365,6 @@
             </>
           )}
 
-          {/* Submit */}
           <TouchableOpacity
             onPress={isCreate ? handleCreate : handleJoin}
             activeOpacity={0.85}

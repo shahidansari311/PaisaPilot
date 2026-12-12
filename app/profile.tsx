@@ -48,11 +48,11 @@ export default function ProfileScreen() {
   const initials = name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase() || '?';
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 48, paddingBottom: 12, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}
           style={{ backgroundColor: theme.surface, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
@@ -63,7 +63,6 @@ export default function ProfileScreen() {
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} showsVerticalScrollIndicator={false}>
 
-        {/* Avatar */}
         <View style={{ alignItems: 'center', marginBottom: 20 }}>
           <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: theme.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 12, shadowColor: theme.primary, shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }}>
             <Text style={{ fontSize: 24, fontWeight: '900', color: '#fff' , fontFamily: 'FjallaOne_400Regular'}}>{initials}</Text>
@@ -72,14 +71,12 @@ export default function ProfileScreen() {
           {phone ? <Text style={{ fontSize: 13, fontWeight: '600', color: theme.muted, marginTop: 4 , fontFamily: 'FjallaOne_400Regular'}}>+91 {phone}</Text> : null}
         </View>
 
-        {/* Info Banner */}
         <View style={{ backgroundColor: theme.primary + '15', borderRadius: 16, padding: 12, marginBottom: 20, borderWidth: 1, borderColor: theme.primary + '30' }}>
           <Text style={{ fontSize: 13, fontWeight: '700', color: theme.primary, lineHeight: 20 , fontFamily: 'FjallaOne_400Regular'}}>
             💡 Your name appears on WhatsApp reminders sent to people who owe you money. Your phone number is used to identify your WhatsApp account.
           </Text>
         </View>
 
-        {/* Name Input */}
         <View style={{ marginBottom: 16 }}>
           <Text style={{ fontSize: 10, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 , fontFamily: 'FjallaOne_400Regular'}}>Your Name</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 12 }}>
@@ -94,7 +91,6 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* Phone Input */}
         <View style={{ marginBottom: 24 }}>
           <Text style={{ fontSize: 10, fontWeight: '800', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 8 , fontFamily: 'FjallaOne_400Regular'}}>Your WhatsApp Number</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 12 }}>
@@ -114,7 +110,6 @@ export default function ProfileScreen() {
           </Text>
         </View>
 
-        {/* Save Button */}
         <TouchableOpacity onPress={handleSave} activeOpacity={0.85}
           style={{ borderRadius: 16, overflow: 'hidden' }}>
           <LinearGradient

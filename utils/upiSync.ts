@@ -8,10 +8,6 @@ import { formatLocalTimestamp } from './dateUtils';
 const DEFAULT_ACCOUNT_ID = 'default-wallet';
 const DEFAULT_CATEGORY_ID = 'cat-other';
 
-/**
- * Drains staged UPI transactions from native SharedPreferences into SQLite.
- * Accepts an optional consumeFn for isolated unit testing.
- */
 export async function drainPendingUpiTransactions(
   db: SQLiteDatabase,
   consumeFn: () => StagedUpiTransaction[] | string = consumePendingUpiTransactions

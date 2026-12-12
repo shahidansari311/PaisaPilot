@@ -9,22 +9,16 @@ export interface ParsedCsvTransaction {
   categoryId: string;
 }
 
-/**
- * Parse ISO (YYYY-MM-DD), Indian (DD/MM/YYYY, DD-MM-YYYY), or JS-parseable date strings
- * into a consistent local YYYY-MM-DDTHH:MM:SS timestamp.
- */
 export function parseCSVDate(rawDate: unknown, fallback: Date = new Date()): string {
   if (typeof rawDate !== 'string' || !rawDate.trim()) {
     return formatLocalTimestamp(fallback);
   }
   const s = rawDate.trim();
 
-  // Exact YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     return toLocalDateTimeString(s, fallback);
   }
 
-  // DD/MM/YYYY or DD-MM-YYYY (common in Indian bank CSV statements)
   const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
   if (dmy) {
     const day = Number(dmy[1]);

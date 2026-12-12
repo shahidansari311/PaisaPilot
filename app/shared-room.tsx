@@ -33,7 +33,6 @@ export default function SharedRoom() {
   const [isOnline, setIsOnline] = useState(true);
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
-  // Modal state
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formAmount, setFormAmount] = useState('');
@@ -63,7 +62,6 @@ export default function SharedRoom() {
     loadQueue();
   }, [roomsLoaded, loadRooms, loadQueue]);
 
-  // ── Shared data fetcher ──
   const fetchRoomData = useCallback(async () => {
     if (!roomCode) return false;
     const seq = ++fetchSeqRef.current;
@@ -85,7 +83,6 @@ export default function SharedRoom() {
           .order('created_at', { ascending: false }),
       ]);
 
-      // Ignore stale responses from earlier slow requests
       if (!isMountedRef.current || seq !== fetchSeqRef.current) return false;
 
       if (membersRes.error || entriesRes.error || !membersRes.data || !entriesRes.data) {
@@ -120,7 +117,6 @@ export default function SharedRoom() {
       setHasLoadedData(true);
       setLoadError(null);
 
-      // Only persist to cache after both members and entries succeeded
       await setCachedRoom(roomCode, {
         roomName: fetchedRoomName,
         members: memObj,
@@ -149,7 +145,7 @@ export default function SharedRoom() {
   }, [roomCode, localRoom?.roomName, setCachedRoom]);
 
   const subscribeRealtime = useCallback(() => {
-    if (!roomCode || channelRef.current) return; // Already subscribed
+    if (!roomCode || channelRef.current) return;
     const channel = supabase.channel(`room_${roomCode}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'room_members', filter: `room_code=eq.${roomCode}` }, () => {
         fetchRoomData();
@@ -161,13 +157,12 @@ export default function SharedRoom() {
     channelRef.current = channel;
   }, [roomCode, fetchRoomData]);
 
-  // ── Check network and load cache on mount ──
   useEffect(() => {
     if (!roomCode) return;
     let cancelled = false;
 
     const init = async () => {
-      // Load cache first for instant offline display
+
       await loadCache();
       if (cancelled) return;
 
@@ -176,7 +171,7 @@ export default function SharedRoom() {
         cached &&
         cached.members &&
         cached.entries &&
-        // Guard against an earlier broken cache that had entries without members
+
         (cached.entries.length === 0 || Object.keys(cached.members).length > 0)
       );
 
@@ -187,11 +182,9 @@ export default function SharedRoom() {
         setLastSynced(cached.lastSynced || null);
         hasLoadedDataRef.current = true;
         setHasLoadedData(true);
-        setLoading(false); // Show cached immediately while syncing in background
+        setLoading(false);
       }
 
-      // Always attempt fetching from Supabase directly so a slow/blocked dns.google check
-      // doesn't skip loading room data when Supabase is actually reachable.
       const fetched = await fetchRoomData();
       if (cancelled) return;
 
@@ -220,13 +213,12 @@ export default function SharedRoom() {
     };
   }, [roomCode, loadCache, getCachedRoom, localRoom?.roomName, fetchRoomData, subscribeRealtime]);
 
-  // ── Poll network state every 5s to auto-reconnect ──
   useEffect(() => {
     const interval = setInterval(async () => {
       const online = await isInternetReachable();
       if (!isMountedRef.current) return;
       if (online && (!isOnline || !hasLoadedDataRef.current)) {
-        // Just came back online or still missing initial data — sync
+
         setIsOnline(true);
         const ok = await fetchRoomData();
         if (ok) subscribeRealtime();
@@ -256,7 +248,6 @@ export default function SharedRoom() {
     setRefreshing(false);
   };
 
-  // ── Calculate net balances synchronously so UI never flashes "All Settled!" ──
   const netBalances = useMemo(
     () => calculateSharedRoomBalances(entries, Object.keys(members)),
     [entries, members]
@@ -264,7 +255,6 @@ export default function SharedRoom() {
 
   const myBalance = netBalances[myMemberId] || 0;
 
-  // ── Entry CRUD (online + offline queue fallback) ──
   const openAddModal = () => {
     setEditingId(null);
     setFormAmount('');
@@ -483,12 +473,12 @@ export default function SharedRoom() {
         if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to leave the room.'); return; }
         try {
           await supabase.from('room_members').delete().eq('id', myMemberId);
-          
+
           const { count } = await supabase.from('room_members').select('*', { count: 'exact', head: true }).eq('room_code', roomCode);
           if (count === 0) {
             await supabase.from('shared_rooms').delete().eq('code', roomCode);
           }
-          
+
           await removeRoom(roomCode);
           router.back();
         } catch (e) {
@@ -501,7 +491,6 @@ export default function SharedRoom() {
   const memberList = Object.entries(members);
   const absBalance = Math.abs(myBalance);
 
-  // Format last synced time
   const formatSyncTime = (iso: string | null) => {
     if (!iso) return null;
     const d = new Date(iso);
@@ -539,7 +528,7 @@ export default function SharedRoom() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* Header */}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 56, paddingBottom: 16, backgroundColor: theme.card, borderBottomWidth: 1, borderBottomColor: theme.border }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
           <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7} style={{ marginRight: 12, padding: 4 }}>
@@ -584,7 +573,6 @@ export default function SharedRoom() {
         </View>
       </View>
 
-      {/* Offline / Pending Sync Banner */}
       {(!isOnline || pendingOfflineCount > 0) && (
         <View style={{ backgroundColor: theme.warning + '18', borderBottomWidth: 1, borderBottomColor: theme.warning + '35', paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <WifiOff size={14} color={theme.warning} />
@@ -598,7 +586,7 @@ export default function SharedRoom() {
 
       {loading ? (
         <View style={{ flex: 1, padding: 20 }}>
-          {/* Skeleton Loaders */}
+
           <View style={{ backgroundColor: theme.card, borderRadius: 20, height: 120, marginBottom: 20, opacity: 0.5 }} />
           <View style={{ backgroundColor: theme.card, borderRadius: 16, height: 80, marginBottom: 20, opacity: 0.5 }} />
           <View style={{ backgroundColor: theme.card, borderRadius: 22, height: 200, opacity: 0.5 }} />
@@ -636,14 +624,13 @@ export default function SharedRoom() {
           </TouchableOpacity>
         </View>
       ) : (
-        <ScrollView 
-          style={{ flex: 1 }} 
-          contentContainerStyle={{ padding: 20, paddingBottom: 120 }} 
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
         >
 
-          {/* Net Balance Card */}
           <View style={{
             backgroundColor: (syncing && entries.length === 0)
               ? theme.card
@@ -689,7 +676,6 @@ export default function SharedRoom() {
             )}
           </View>
 
-          {/* Members */}
           <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 14, marginBottom: 20, borderWidth: 1, borderColor: theme.border }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <Users size={16} color={theme.primary} />
@@ -715,13 +701,11 @@ export default function SharedRoom() {
             </View>
           </View>
 
-          {/* Entries Header */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <Text style={{ fontSize: 16, fontWeight: '900', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>Entries</Text>
             <Text style={{ fontSize: 12, fontWeight: '700', color: theme.muted , fontFamily: 'FjallaOne_400Regular'}}>Long press to manage</Text>
           </View>
 
-          {/* Entry List */}
           {entries.length === 0 ? (
             <View style={{ backgroundColor: theme.card, borderRadius: 22, padding: 40, alignItems: 'center', borderWidth: 1, borderColor: theme.border, borderStyle: 'dashed' }}>
               <Receipt size={36} color={theme.primary} style={{ marginBottom: 12 }} />
@@ -775,7 +759,6 @@ export default function SharedRoom() {
         </ScrollView>
       )}
 
-      {/* FAB */}
       <TouchableOpacity onPress={openAddModal} activeOpacity={0.85} style={{
         position: 'absolute', bottom: 32, right: 20,
         width: 56, height: 56, borderRadius: 28,
@@ -793,7 +776,6 @@ export default function SharedRoom() {
         </LinearGradient>
       </TouchableOpacity>
 
-      {/* Add/Edit Modal */}
       <Modal visible={showModal} animationType="slide" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }}>

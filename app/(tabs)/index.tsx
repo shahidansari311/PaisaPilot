@@ -18,8 +18,6 @@ import { DashboardSharedRooms } from '../../components/dashboard/DashboardShared
 import { DashboardRecentList } from '../../components/dashboard/DashboardRecentList';
 import { Colors } from '../../constants/Colors';
 
-
-
 export default function Dashboard() {
   const { toggleTheme } = useThemeStore();
   const { theme, isDark } = useAppTheme();
@@ -40,8 +38,8 @@ export default function Dashboard() {
   const { rooms, loadRooms, loaded: sharedLoaded } = useSharedRoomStore();
   const { monthStartDay, loadSettings, loaded: settingsLoaded } = useSettingsStore();
 
-  useEffect(() => { 
-    if (!sharedLoaded) loadRooms(); 
+  useEffect(() => {
+    if (!sharedLoaded) loadRooms();
     if (!settingsLoaded) loadSettings(db);
   }, []);
 
@@ -52,8 +50,8 @@ export default function Dashboard() {
     return () => clearInterval(timer);
   }, [currentDate, settingsLoaded, monthStartDay]);
 
-  useFocusEffect(useCallback(() => { 
-    if (settingsLoaded) loadDashboardData(); 
+  useFocusEffect(useCallback(() => {
+    if (settingsLoaded) loadDashboardData();
   }, [currentDate, settingsLoaded, monthStartDay]));
 
   const loadDashboardData = async () => {
@@ -62,7 +60,7 @@ export default function Dashboard() {
       setUserName(nameRow?.value || null);
 
       const { start, end } = getMonthRange(currentDate, monthStartDay);
-      
+
       const recent = await db.getAllAsync<Transaction>('SELECT * FROM transactions ORDER BY date DESC LIMIT 5');
       setRecentTransactions(recent);
 
@@ -87,19 +85,18 @@ export default function Dashboard() {
 
       let calcTodayExp = 0;
       const now = new Date();
-      
+
       if (formatLocalTimestamp(now) >= start && formatLocalTimestamp(now) < end) {
         const todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
         const todayExpRow = await db.getFirstAsync<{ total: number }>(`SELECT SUM(amount) as total FROM transactions WHERE type = 'expense' AND date LIKE ?`, [`${todayStr}%`]);
         calcTodayExp = todayExpRow?.total || 0;
-        
+
         if (debtSetting?.value === 'true') {
           const todayLentRow = await db.getFirstAsync<{ total: number }>(`SELECT SUM(amount) as total FROM lend_records WHERE createdAt LIKE ?`, [`${todayStr}%`]);
           calcTodayExp += (todayLentRow?.total || 0);
         }
       }
       setTodayExpense(calcTodayExp);
-
 
       const budgetRow = await getOrCarryOverMonthlyBudget(db, currentDate, monthStartDay, false);
       setBudgetAmount(budgetRow?.amount || 0);
@@ -109,7 +106,6 @@ export default function Dashboard() {
       setTotalBorrowed(bRec.reduce((a, c) => a + c.amount, 0));
       setTotalLent(lRec.reduce((a, c) => a + c.amount, 0));
 
-      // Achievements calculation
       let unlockedCount = 0;
       const txCountObj = await db.getFirstAsync<{c:number}>('SELECT COUNT(*) as c FROM transactions');
       const txCount = txCountObj?.c || 0;
@@ -128,7 +124,7 @@ export default function Dashboard() {
       const totalExpObj = await db.getFirstAsync<{t:number}>(`SELECT SUM(amount) as t FROM transactions WHERE type='expense' AND date >= ? AND date < ?`, [start, end]);
       const bal = (totalIncObj?.t || 0) - (totalExpObj?.t || 0);
       setTotalBalance(bal);
-      
+
       if (bal >= 1000000) unlockedCount++;
 
       const level = Math.floor(unlockedCount / 2) + 1;
@@ -137,7 +133,7 @@ export default function Dashboard() {
 
     } catch (e) { console.error('Dashboard load failed', e); }
   };
-  
+
   const bg = theme.background;
   const colors = theme;
 
@@ -167,7 +163,6 @@ export default function Dashboard() {
     safeSpend = Math.floor(remaining / Math.max(1, totalDays));
   }
 
-
   const nextMonth = () => {
     setCurrentDate(prev => addMonths(prev, 1));
   };
@@ -178,11 +173,11 @@ export default function Dashboard() {
 
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
-      <DashboardHeader 
-        userName={userName} 
-        isDark={isDark} 
-        toggleTheme={toggleTheme} 
-        colors={colors} 
+      <DashboardHeader
+        userName={userName}
+        isDark={isDark}
+        toggleTheme={toggleTheme}
+        colors={colors}
         totalBalance={remaining}
         currentDate={currentDate}
         prevMonth={prevMonth}
@@ -190,40 +185,40 @@ export default function Dashboard() {
         isCurrentMonth={isCurrentMonth}
       />
 
-      <DashboardAchievements 
-        levelData={levelData} 
-        colors={colors} 
+      <DashboardAchievements
+        levelData={levelData}
+        colors={colors}
       />
 
-      <DashboardQuickAdd 
-        colors={colors} 
+      <DashboardQuickAdd
+        colors={colors}
       />
 
       <ScrollView contentContainerStyle={{ paddingBottom: 32 }} showsVerticalScrollIndicator={false} bounces={false}>
 
-        <DashboardSummary 
-          income={income} 
-          expense={expense} 
-          safeSpend={safeSpend} 
+        <DashboardSummary
+          income={income}
+          expense={expense}
+          safeSpend={safeSpend}
           todayExpense={todayExpense}
-          isDark={isDark} 
-          colors={colors} 
+          isDark={isDark}
+          colors={colors}
         />
 
-        <DashboardBorrowLend 
-          totalBorrowed={totalBorrowed} 
-          totalLent={totalLent} 
-          colors={colors} 
+        <DashboardBorrowLend
+          totalBorrowed={totalBorrowed}
+          totalLent={totalLent}
+          colors={colors}
         />
 
-        <DashboardSharedRooms 
-          roomsCount={rooms.length} 
-          colors={colors} 
+        <DashboardSharedRooms
+          roomsCount={rooms.length}
+          colors={colors}
         />
 
-        <DashboardRecentList 
-          recentTransactions={recentTransactions} 
-          colors={colors} 
+        <DashboardRecentList
+          recentTransactions={recentTransactions}
+          colors={colors}
         />
 
       </ScrollView>

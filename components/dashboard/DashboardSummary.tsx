@@ -29,16 +29,13 @@ export function DashboardSummary({ income, expense, safeSpend, todayExpense = 0,
 
   return (
     <View style={{ marginHorizontal: 20, marginBottom: 20 }}>
-      
-      {/* Section Header */}
+
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <Text style={{ fontSize: 16, fontWeight: '900', color: colors.ink, fontFamily: 'FjallaOne_400Regular' }}>Your Money</Text>
       </View>
 
-      {/* Income & Expense Cards */}
       <View style={{ flexDirection: 'row', gap: 12, marginBottom: 16 }}>
-        
-        {/* Income Card */}
+
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, shadowOpacity: isDark ? 0 : 0.04, elevation: isDark ? 0 : 4, flex: 1, padding: 12 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <View style={[styles.iconWrapper, { backgroundColor: colors.success + '18' }]}>
@@ -51,7 +48,6 @@ export function DashboardSummary({ income, expense, safeSpend, todayExpense = 0,
           </Text>
         </View>
 
-        {/* Expense Card */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, shadowOpacity: isDark ? 0 : 0.04, elevation: isDark ? 0 : 4, flex: 1, padding: 12 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <View style={[styles.iconWrapper, { backgroundColor: colors.danger + '18' }]}>
@@ -63,10 +59,9 @@ export function DashboardSummary({ income, expense, safeSpend, todayExpense = 0,
             ₹{expense.toLocaleString('en-IN')}
           </Text>
         </View>
-        
+
       </View>
 
-      {/* Safe to Spend Banner (Insight style) */}
       {safeSpend > 0 && !isOverLimit && (
         <View style={[styles.insightBanner, { backgroundColor: isDark ? colors.surface : colors.primary + '12', borderWidth: 1, borderColor: isDark ? colors.border : colors.primary + '25' }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -101,8 +96,8 @@ export function DashboardSummary({ income, expense, safeSpend, todayExpense = 0,
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 20, 
-    padding: 12, 
+    borderRadius: 20,
+    padding: 12,
     borderWidth: 1,
     shadowColor: '#1E1B4B',
     shadowOpacity: 0.06,
@@ -118,14 +113,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   label: {
-    fontSize: 11, 
-    fontWeight: '600', 
+    fontSize: 11,
+    fontWeight: '600',
     fontFamily: 'FjallaOne_400Regular',
   },
   amount: {
-    fontSize: 16, 
-    fontWeight: '900', 
-    fontVariant: ['tabular-nums'], 
+    fontSize: 16,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
     fontFamily: 'FjallaOne_400Regular',
     paddingLeft: 6,
   },
@@ -135,6 +130,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 100, // Pill shape
+    borderRadius: 100,
   }
 });

@@ -16,7 +16,6 @@ import { setupDailyReminder } from '../utils/notifications';
 import { drainPendingUpiTransactions } from '../utils/upiSync';
 import { setUpiAutoDetectConfig, type UpiPromptMode } from '../services/upiAutoDetect';
 
-// Keep native splash screen visible while fonts load
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AppLockGate({ children }: { children: React.ReactNode }) {
@@ -87,7 +86,7 @@ function UpiSyncEffect() {
         const modeRow = await db.getFirstAsync<{ value: string }>(
           "SELECT value FROM app_settings WHERE key = 'upi_prompt_mode'"
         );
-        const enabled = enabledRow?.value === 'true';
+        const enabled = enabledRow?.value !== 'false';
         const mode: UpiPromptMode = modeRow?.value === 'notification' ? 'notification' : 'popup';
         setUpiAutoDetectConfig(enabled, mode);
         await drainPendingUpiTransactions(db);

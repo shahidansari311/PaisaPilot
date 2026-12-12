@@ -19,7 +19,7 @@ export default function LiveGroupDetails() {
   const roomCode = id as string;
   const { theme } = useAppTheme();
   const accentColor = theme.primary;
-  
+
   const { getGroupById, removeGroup, getCachedGroup, setCachedGroup, loadCache, loadGroups, loaded: groupsLoaded } = useLiveSplitStore();
   const localInfo = getGroupById(roomCode);
 
@@ -37,7 +37,6 @@ export default function LiveGroupDetails() {
   const [simplifyDebts, setSimplifyDebts] = useState(true);
   const [settleModal, setSettleModal] = useState<{ visible: boolean; fromId?: string; toId?: string; amount?: number }>({ visible: false });
 
-  // Modals & Forms
   const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [expAmount, setExpAmount] = useState('');
@@ -129,7 +128,6 @@ export default function LiveGroupDetails() {
     channelRef.current = channel;
   }, [roomCode, fetchData]);
 
-  // ── Init: load cache, fetch from Supabase, subscribe realtime ──
   useEffect(() => {
     if (!roomCode) return;
     let cancelled = false;
@@ -173,7 +171,6 @@ export default function LiveGroupDetails() {
     };
   }, [roomCode, loadCache, getCachedGroup, fetchData, subscribeRealtime]);
 
-  // ── Poll network state every 5s to auto-reconnect ──
   useEffect(() => {
     const interval = setInterval(async () => {
       const online = await isInternetReachable();
@@ -322,7 +319,6 @@ export default function LiveGroupDetails() {
     ]);
   };
 
-  // Expense Actions
   const openAddExpense = async () => {
     const online = await isInternetReachable();
     if (!online) {
@@ -347,7 +343,7 @@ export default function LiveGroupDetails() {
     const amt = parseFloat(expAmount);
     if (!amt || amt <= 0 || !expDesc.trim() || !expPayerId) { Alert.alert('Error', 'Please fill all fields'); return; }
     if (includedMembers.length === 0) { Alert.alert('Wait!', 'At least one member must be included in the split.'); return; }
-    
+
     setSavingExpense(true);
     try {
       if (editingExpenseId) {
@@ -368,11 +364,11 @@ export default function LiveGroupDetails() {
         });
         if (error) throw error;
       }
-      
+
       setShowExpenseModal(false); setExpAmount(''); setExpDesc(''); setExpPayerId(''); setEditingExpenseId(null); setIncludedMembers([]);
       fetchData();
-    } catch (e) { 
-      Alert.alert('Error', 'Failed to save expense'); 
+    } catch (e) {
+      Alert.alert('Error', 'Failed to save expense');
     } finally {
       setSavingExpense(false);
     }
@@ -476,7 +472,6 @@ export default function LiveGroupDetails() {
         </TouchableOpacity>
       </View>
 
-      {/* Offline Banner */}
       {!isOnline && (
         <View style={{ backgroundColor: theme.danger + '15', borderBottomWidth: 1, borderBottomColor: theme.danger + '30', paddingHorizontal: 20, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <WifiOff size={14} color={theme.danger} />
@@ -512,8 +507,7 @@ export default function LiveGroupDetails() {
         </View>
       ) : (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.primary} />}>
-          
-          {/* Quick Actions: Add Expense + Settle Payment */}
+
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
             <TouchableOpacity onPress={openAddExpense} activeOpacity={0.8}
               style={{ flex: 1, backgroundColor: isOnline ? accentColor : theme.surface, paddingVertical: 13, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
@@ -529,7 +523,6 @@ export default function LiveGroupDetails() {
             )}
           </View>
 
-          {/* Settlements Summary */}
           {settlements.length > 0 ? (
             <View style={{ backgroundColor: accentColor + '10', borderRadius: 24, padding: 20, borderWidth: 1, borderColor: accentColor + '40', marginBottom: 24 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -572,7 +565,6 @@ export default function LiveGroupDetails() {
             </View>
           ) : null}
 
-          {/* Participants */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'FjallaOne_400Regular' }}>Participants</Text>
           </View>
@@ -595,7 +587,6 @@ export default function LiveGroupDetails() {
             )}
           </View>
 
-          {/* Expenses */}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'FjallaOne_400Regular' }}>Expenses</Text>
             <TouchableOpacity onPress={openAddExpense} activeOpacity={0.7}>
@@ -635,7 +626,7 @@ export default function LiveGroupDetails() {
                       </View>
                       <Text style={{ fontSize: 16, fontWeight: '800', color: isSettlement ? theme.success : theme.ink, fontFamily: 'FjallaOne_400Regular' }}>₹{exp.total_amount}</Text>
                     </View>
-                    
+
                     {expandedExpenseId === exp.id && (
                       <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.border + '50' }}>
                         <Text style={{ fontSize: 11, fontWeight: '800', color: theme.muted, marginBottom: 8, textTransform: 'uppercase', letterSpacing: 1, fontFamily: 'FjallaOne_400Regular' }}>Split between</Text>
@@ -661,24 +652,23 @@ export default function LiveGroupDetails() {
         </ScrollView>
       )}
 
-      {/* Add Expense Modal with KeyboardAvoidingView configured for nested scroll */}
       <Modal visible={showExpenseModal} animationType="slide" transparent>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <TouchableOpacity activeOpacity={1} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }} onPress={() => setShowExpenseModal(false)}>
             <TouchableOpacity activeOpacity={1} style={{ backgroundColor: theme.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, maxHeight: '90%' }}>
-              
+
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                 <Text style={{ fontSize: 20, fontWeight: '900', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>{editingExpenseId ? 'Edit Expense' : 'Add Expense'}</Text>
                 <TouchableOpacity onPress={() => setShowExpenseModal(false)}>
                   <X size={24} color={theme.muted} />
                 </TouchableOpacity>
               </View>
-              
+
               <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                 <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>What was it for?</Text>
                 <TextInput style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16, fontFamily: 'FjallaOne_400Regular' }}
                   placeholder="e.g. Dinner, Taxi" placeholderTextColor={theme.muted + '50'} value={expDesc} onChangeText={setExpDesc} />
-                  
+
                 <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>Amount (₹)</Text>
                 <TextInput style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border, borderRadius: 18, padding: 14, color: theme.ink, fontSize: 16, marginBottom: 16, fontFamily: 'FjallaOne_400Regular' }}
                   placeholder="0" placeholderTextColor={theme.muted + '50'} keyboardType="numeric" value={expAmount} onChangeText={setExpAmount} />

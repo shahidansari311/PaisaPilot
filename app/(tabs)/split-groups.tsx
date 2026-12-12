@@ -18,12 +18,11 @@ export default function SplitGroups() {
   const { rooms, loadRooms, loaded: sharedLoaded } = useSharedRoomStore();
   const { groups: liveGroups, loadGroups: loadLiveGroups, loaded: liveLoaded } = useLiveSplitStore();
 
-  useEffect(() => { 
-    if (!sharedLoaded) loadRooms(); 
+  useEffect(() => {
+    if (!sharedLoaded) loadRooms();
     if (!liveLoaded) loadLiveGroups();
   }, []);
 
-  // Group form
   const [isAddingGroup, setIsAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
@@ -36,7 +35,6 @@ export default function SplitGroups() {
     } catch (e) { console.error(e); }
   };
 
-  // --- Group CRUD ---
   const createGroup = async () => {
     if (!newGroupName.trim()) { Alert.alert('Error', 'Group name is required'); return; }
     try {
@@ -70,8 +68,8 @@ export default function SplitGroups() {
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={{ flex: 1, backgroundColor: theme.background }} 
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <LinearGradient
@@ -97,7 +95,6 @@ export default function SplitGroups() {
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
 
-        {/* ============ SHARED ROOMS (CLOUD) SECTION ============ */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Cloud size={18} color={theme.primary} />
@@ -155,7 +152,6 @@ export default function SplitGroups() {
           </View>
         )}
 
-        {/* ============ SPLIT GROUPS SECTION ============ */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Users size={18} color={theme.primary} />
@@ -228,7 +224,7 @@ export default function SplitGroups() {
           </View>
         ) : (
           <View>
-            {/* Render Live Groups First */}
+
             {liveGroups.map(group => (
               <TouchableOpacity
                 key={group.groupId}
@@ -249,8 +245,7 @@ export default function SplitGroups() {
                 <ChevronRight size={18} color={theme.muted} />
               </TouchableOpacity>
             ))}
-            
-            {/* Render Local Groups */}
+
             {groups.map(group => (
               <TouchableOpacity
                 key={group.id}

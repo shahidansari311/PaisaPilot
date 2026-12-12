@@ -153,36 +153,34 @@ export async function initializeDatabase(db: SQLiteDatabase) {
       CREATE INDEX IF NOT EXISTS idx_roommate_entries_ledger ON roommate_entries(ledgerId);
     `);
 
-    // Migrations (safe to run on existing installs)
     try { await db.execAsync('ALTER TABLE budgets ADD COLUMN month TEXT'); } catch {}
     try { await db.execAsync('ALTER TABLE borrow_records ADD COLUMN phone TEXT'); } catch {}
     try { await db.execAsync('ALTER TABLE lend_records ADD COLUMN phone TEXT'); } catch {}
 
-    // Category migrations — add new categories to existing installs
     await db.runAsync(`INSERT OR IGNORE INTO categories (id, name, icon, color, type, createdAt) VALUES ('cat-recharge', 'Recharge', 'smartphone', '#3B82F6', 'expense', datetime('now'))`);
     await db.runAsync(`INSERT OR IGNORE INTO categories (id, name, icon, color, type, createdAt) VALUES ('cat-emi', 'EMI', 'credit-card', '#F43F5E', 'expense', datetime('now'))`);
     await db.runAsync(`INSERT OR IGNORE INTO categories (id, name, icon, color, type, createdAt) VALUES ('cat-bills', 'Bills', 'file', '#64748B', 'expense', datetime('now'))`);
     await db.runAsync(`INSERT OR IGNORE INTO categories (id, name, icon, color, type, createdAt) VALUES ('cat-fun', 'Fun & Outings', 'smile', '#EC4899', 'expense', datetime('now'))`);
 
-    // Profile/settings key-value store
     await db.execAsync(`
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY NOT NULL,
         value TEXT NOT NULL
       );
     `);
-    // Default settings migration (must run after app_settings table is created)
+
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('include_debt_in_stats', 'false')`);
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('month_start_day', '1')`);
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('currency_code', 'INR')`);
     await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('app_lock_enabled', 'false')`);
-    // Auto-create hidden default wallet (used by all transactions)
+    await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('upi_auto_detect_enabled', 'true')`);
+    await db.runAsync(`INSERT OR IGNORE INTO app_settings (key, value) VALUES ('upi_prompt_mode', 'popup')`);
+
     await db.runAsync(
       `INSERT OR IGNORE INTO accounts (id, name, type, balance, createdAt) VALUES (?, ?, ?, ?, ?)`,
       ['default-wallet', 'My Wallet', 'Cash', 0, new Date().toISOString()]
     );
 
-    // Seed practical student categories if none exist
     const catCount = await db.getFirstAsync<{ count: number }>('SELECT COUNT(*) as count FROM categories');
     if ((catCount?.count ?? 0) === 0) {
       await db.execAsync(`

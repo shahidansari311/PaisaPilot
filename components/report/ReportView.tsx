@@ -12,13 +12,12 @@ interface Props {
 
 export function ReportView({ transactions }: Props) {
   const { theme } = useAppTheme();
-  
+
   const [reportType, setReportType] = useState<'expense' | 'income'>('expense');
 
   const filteredTx = transactions.filter(t => t.type === reportType);
   const total = filteredTx.reduce((sum, t) => sum + t.amount, 0);
 
-  // Group by category
   const categoryTotals: Record<string, { amount: number; color: string; name: string }> = {};
   filteredTx.forEach(t => {
     const catName = t.categoryName || 'Other';
@@ -32,22 +31,21 @@ export function ReportView({ transactions }: Props) {
   const chartData = Object.values(categoryTotals).sort((a, b) => b.amount - a.amount);
 
   const radius = 80;
-  const strokeWidth = 24; // Thinner for a cleaner donut look
+  const strokeWidth = 24;
   const circumference = 2 * Math.PI * radius;
   let currentSum = 0;
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 24, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
-      
-      {/* Toggle */}
+
       <View style={{ flexDirection: 'row', backgroundColor: theme.card, borderRadius: 24, padding: 4, marginBottom: 32, borderWidth: 1, borderColor: theme.border }}>
-        <TouchableOpacity 
+        <TouchableOpacity
           onPress={() => setReportType('expense')}
           activeOpacity={0.8}
           style={{ flex: 1, paddingVertical: 12, alignItems: 'center', backgroundColor: reportType === 'expense' ? theme.surface : 'transparent', borderRadius: 20, shadowColor: '#000', shadowOpacity: reportType === 'expense' ? 0.05 : 0, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: reportType === 'expense' ? 2 : 0 }}>
           <Text style={{ fontSize: 14, fontWeight: '800', color: reportType === 'expense' ? theme.ink : theme.muted, fontFamily: 'FjallaOne_400Regular' }}>Expenses</Text>
         </TouchableOpacity>
-        <TouchableOpacity 
+        <TouchableOpacity
           onPress={() => setReportType('income')}
           activeOpacity={0.8}
           style={{ flex: 1, paddingVertical: 12, alignItems: 'center', backgroundColor: reportType === 'income' ? theme.surface : 'transparent', borderRadius: 20, shadowColor: '#000', shadowOpacity: reportType === 'income' ? 0.05 : 0, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: reportType === 'income' ? 2 : 0 }}>
@@ -55,7 +53,6 @@ export function ReportView({ transactions }: Props) {
         </TouchableOpacity>
       </View>
 
-      {/* Chart */}
       <View style={{ alignItems: 'center', marginBottom: 40 }}>
         {total > 0 ? (
           <View style={{ width: 220, height: 220, alignItems: 'center', justifyContent: 'center' }}>
@@ -68,9 +65,7 @@ export function ReportView({ transactions }: Props) {
                   const rotation = (currentSum / total) * 360;
                   currentSum += item.amount;
 
-                  // Create a small gap between slices if there are multiple items
-                  const gapOffset = chartData.length > 1 ? 4 : 0; 
-                  // to do gaps properly with strokeDasharray is tricky, so we'll just draw them directly.
+                  const gapOffset = chartData.length > 1 ? 4 : 0;
 
                   return (
                     <Circle
@@ -90,8 +85,7 @@ export function ReportView({ transactions }: Props) {
                 })}
               </G>
             </Svg>
-            
-            {/* Center Text */}
+
             <View style={{ alignItems: 'center', justifyContent: 'center', backgroundColor: theme.background, width: 120, height: 120, borderRadius: 60 }}>
               <Text style={{ fontSize: 12, fontWeight: '600', color: theme.muted, fontFamily: 'FjallaOne_400Regular', marginBottom: 4 }}>Total {reportType === 'expense' ? 'Expenses' : 'Income'}</Text>
               <Text style={{ fontSize: 20, fontWeight: '900', color: theme.ink, fontFamily: 'FjallaOne_400Regular', fontVariant: ['tabular-nums'] }}>
@@ -107,7 +101,6 @@ export function ReportView({ transactions }: Props) {
         )}
       </View>
 
-      {/* Breakdown List */}
       <View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 16 }}>
           <Text style={{ fontSize: 16, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>All {reportType === 'expense' ? 'Expenses' : 'Income'}</Text>
@@ -128,8 +121,7 @@ export function ReportView({ transactions }: Props) {
                   <Text style={{ fontSize: 12, fontWeight: '600', color: theme.muted, fontFamily: 'FjallaOne_400Regular', marginTop: 2 }}>{percent}% of total</Text>
                 </View>
               </View>
-              
-              {/* Progress Bar inside row */}
+
               <View style={{ height: 6, backgroundColor: theme.surface, borderRadius: 3, overflow: 'hidden' }}>
                 <View style={{ height: '100%', width: `${percent}%` as any, backgroundColor: item.color, borderRadius: 3 }} />
               </View>

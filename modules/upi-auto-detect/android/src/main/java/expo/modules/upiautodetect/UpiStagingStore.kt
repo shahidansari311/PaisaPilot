@@ -25,7 +25,7 @@ object UpiStagingStore {
 
   @Synchronized
   fun isEnabled(context: Context): Boolean {
-    return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+    return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
   }
 
   @Synchronized

@@ -29,7 +29,7 @@ import { Gradients } from '../constants/Colors';
 import { LinearGradient } from 'expo-linear-gradient';
 import { parseReceiptOcrText } from '../utils/receiptParser';
 
-const MAX_OCR_BASE64_LEN = 1_100_000; // ~825 KB JPEG binary (safely below OCR.space 1024 KB cap)
+const MAX_OCR_BASE64_LEN = 1_100_000;
 
 type ScanStatus = 'idle' | 'scanning' | 'success' | 'warning' | 'error';
 
@@ -54,7 +54,6 @@ async function prepareReceiptForOcr(
       return { uri: firstSaved.uri, base64: firstSaved.base64 };
     }
 
-    // Second pass if still too large (e.g., very tall stitched screenshot)
     const secondRef = await ImageManipulator.manipulate(firstSaved.uri)
       .resize({ width: 1000 })
       .renderAsync();
@@ -158,7 +157,6 @@ export default function ReceiptOcr() {
     setScanStatus('scanning');
     setScanMessage('Reading text from receipt...');
 
-    // Try Engine 2 first (better for receipts/tables), fallback to Engine 1 if needed
     let result = await callOcrSpace(base64, '2');
     if (activeScanIdRef.current !== scanId) return;
 
@@ -217,7 +215,6 @@ export default function ReceiptOcr() {
     [runOcr]
   );
 
-  // Recover Android camera/gallery result if the OS destroyed the activity while picker was open
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     let mounted = true;
