@@ -76,5 +76,16 @@
     "jest-expo": "~57.0.6",
     "typescript": "~6.0.3"
   },
+  "expo": {
+    "autolinking": {
+      "apple": {
+        "exclude": [
+          "@react-native-firebase/app",
+          "@react-native-firebase/analytics",
+          "@react-native-firebase/crashlytics"
+        ]
+      }
+    }
+  },
   "private": true
 }

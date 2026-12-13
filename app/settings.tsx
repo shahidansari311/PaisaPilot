@@ -1,4 +1,4 @@
-import { View, Text, ScrollView, TouchableOpacity, Switch, AppState } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Switch, AppState, Platform } from 'react-native';
 import { CustomAlert as Alert } from '../utils/alert';
 import { ThemeMode, useAppTheme, useThemeStore } from '../store/useThemeStore';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -42,6 +42,7 @@ export default function Settings() {
   const [upiBatteryGranted, setUpiBatteryGranted] = useState(false);
 
   const refreshUpiPermissions = useCallback(() => {
+    if (Platform.OS !== 'android') return;
     setUpiNotifGranted(hasUpiNotificationAccess());
     setUpiOverlayGranted(hasUpiOverlayPermission());
     setUpiBatteryGranted(isUpiBatteryOptimizationIgnored());
@@ -53,13 +54,15 @@ export default function Settings() {
       setIncludeDebt(debtRow?.value === 'true');
       const lockRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'app_lock_enabled'`);
       setAppLock(lockRow?.value === 'true');
-      const upiRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_auto_detect_enabled'`);
-      const enabled = upiRow?.value !== 'false';
-      setUpiEnabled(enabled);
-      const modeRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_prompt_mode'`);
-      const mode: UpiPromptMode = modeRow?.value === 'notification' ? 'notification' : 'popup';
-      setUpiPromptMode(mode);
-      setUpiAutoDetectConfig(enabled, mode);
+      if (Platform.OS === 'android') {
+        const upiRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_auto_detect_enabled'`);
+        const enabled = upiRow?.value !== 'false';
+        setUpiEnabled(enabled);
+        const modeRow = await db.getFirstAsync<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'upi_prompt_mode'`);
+        const mode: UpiPromptMode = modeRow?.value === 'notification' ? 'notification' : 'popup';
+        setUpiPromptMode(mode);
+        setUpiAutoDetectConfig(enabled, mode);
+      }
     } catch {}
     refreshUpiPermissions();
   };
@@ -67,6 +70,7 @@ export default function Settings() {
   useFocusEffect(
     useCallback(() => {
       loadSettings();
+      if (Platform.OS !== 'android') return undefined;
       const sub = AppState.addEventListener('change', (state) => {
         if (state === 'active') {
           refreshUpiPermissions();
@@ -332,78 +336,82 @@ export default function Settings() {
           />
         </View>
 
-        <SectionLabel title="UPI Auto-Detect" />
-        <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>
-          <SettingRow
-            icon={<Zap size={16} color={theme.primary} />}
-            label="Enable UPI Payment Popup"
-            right={<Switch value={upiEnabled} onValueChange={toggleUpiAutoDetect} trackColor={{ false: theme.border, true: theme.primary }} thumbColor="#fff" style={{ transform: [{ scale: 0.8 }] }} />}
-          />
-          <View style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
-            <Text style={{ fontSize: 12, fontWeight: '700', color: theme.muted, marginBottom: 8, fontFamily: 'Inter_600SemiBold' }}>Prompt Mode</Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              {([
-                { key: 'popup', label: 'Screen Popup' },
-                { key: 'notification', label: 'Notification Only' },
-              ] as { key: UpiPromptMode; label: string }[]).map((opt) => {
-                const active = upiPromptMode === opt.key;
-                return (
-                  <TouchableOpacity
-                    key={opt.key}
-                    onPress={() => changeUpiPromptMode(opt.key)}
-                    style={{
-                      flex: 1,
-                      paddingVertical: 8,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      borderWidth: 1,
-                      backgroundColor: active ? theme.primary : theme.surface,
-                      borderColor: active ? theme.primary : theme.border,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.ink, fontFamily: 'Inter_600SemiBold' }}>{opt.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+        {Platform.OS === 'android' && (
+          <>
+            <SectionLabel title="UPI Auto-Detect" />
+            <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>
+              <SettingRow
+                icon={<Zap size={16} color={theme.primary} />}
+                label="Enable UPI Payment Popup"
+                right={<Switch value={upiEnabled} onValueChange={toggleUpiAutoDetect} trackColor={{ false: theme.border, true: theme.primary }} thumbColor="#fff" style={{ transform: [{ scale: 0.8 }] }} />}
+              />
+              <View style={{ paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: theme.border }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: theme.muted, marginBottom: 8, fontFamily: 'Inter_600SemiBold' }}>Prompt Mode</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {([
+                    { key: 'popup', label: 'Screen Popup' },
+                    { key: 'notification', label: 'Notification Only' },
+                  ] as { key: UpiPromptMode; label: string }[]).map((opt) => {
+                    const active = upiPromptMode === opt.key;
+                    return (
+                      <TouchableOpacity
+                        key={opt.key}
+                        onPress={() => changeUpiPromptMode(opt.key)}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 12,
+                          alignItems: 'center',
+                          borderWidth: 1,
+                          backgroundColor: active ? theme.primary : theme.surface,
+                          borderColor: active ? theme.primary : theme.border,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#fff' : theme.ink, fontFamily: 'Inter_600SemiBold' }}>{opt.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+              <SettingRow
+                icon={<Bell size={16} color={upiNotifGranted ? theme.success : theme.primary} />}
+                label="Notification Access"
+                onPress={() => handleOpenUpiPermission(openUpiNotificationAccessSettings)}
+                right={
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: upiNotifGranted ? theme.success : theme.primary, fontFamily: 'Inter_600SemiBold' }}>
+                    {upiNotifGranted ? 'Granted' : upiNativeAvailable ? 'Grant' : 'Unavailable'}
+                  </Text>
+                }
+              />
+              <SettingRow
+                icon={<Layers size={16} color={upiOverlayGranted ? theme.success : theme.primary} />}
+                label="Display Over Other Apps"
+                onPress={() => handleOpenUpiPermission(openUpiOverlaySettings)}
+                right={
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: upiOverlayGranted ? theme.success : theme.muted, fontFamily: 'Inter_600SemiBold' }}>
+                    {upiOverlayGranted ? 'Granted' : 'Optional'}
+                  </Text>
+                }
+              />
+              <SettingRow
+                icon={<BatteryCharging size={16} color={upiBatteryGranted ? theme.success : theme.primary} />}
+                label="Unrestricted Battery"
+                onPress={() => handleOpenUpiPermission(openUpiBatteryOptimizationSettings)}
+                right={
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: upiBatteryGranted ? theme.success : theme.muted, fontFamily: 'Inter_600SemiBold' }}>
+                    {upiBatteryGranted ? 'Granted' : 'Recommended'}
+                  </Text>
+                }
+              />
+              <SettingRow
+                icon={<Play size={16} color={theme.primary} />}
+                label="Test Quick Popup (₹250 Zomato)"
+                onPress={handleTestUpiPopup}
+                noBorder
+              />
             </View>
-          </View>
-          <SettingRow
-            icon={<Bell size={16} color={upiNotifGranted ? theme.success : theme.primary} />}
-            label="Notification Access"
-            onPress={() => handleOpenUpiPermission(openUpiNotificationAccessSettings)}
-            right={
-              <Text style={{ fontSize: 12, fontWeight: '700', color: upiNotifGranted ? theme.success : theme.primary, fontFamily: 'Inter_600SemiBold' }}>
-                {upiNotifGranted ? 'Granted' : upiNativeAvailable ? 'Grant' : 'Unavailable'}
-              </Text>
-            }
-          />
-          <SettingRow
-            icon={<Layers size={16} color={upiOverlayGranted ? theme.success : theme.primary} />}
-            label="Display Over Other Apps"
-            onPress={() => handleOpenUpiPermission(openUpiOverlaySettings)}
-            right={
-              <Text style={{ fontSize: 12, fontWeight: '700', color: upiOverlayGranted ? theme.success : theme.muted, fontFamily: 'Inter_600SemiBold' }}>
-                {upiOverlayGranted ? 'Granted' : 'Optional'}
-              </Text>
-            }
-          />
-          <SettingRow
-            icon={<BatteryCharging size={16} color={upiBatteryGranted ? theme.success : theme.primary} />}
-            label="Unrestricted Battery"
-            onPress={() => handleOpenUpiPermission(openUpiBatteryOptimizationSettings)}
-            right={
-              <Text style={{ fontSize: 12, fontWeight: '700', color: upiBatteryGranted ? theme.success : theme.muted, fontFamily: 'Inter_600SemiBold' }}>
-                {upiBatteryGranted ? 'Granted' : 'Recommended'}
-              </Text>
-            }
-          />
-          <SettingRow
-            icon={<Play size={16} color={theme.primary} />}
-            label="Test Quick Popup (₹250 Zomato)"
-            onPress={handleTestUpiPopup}
-            noBorder
-          />
-        </View>
+          </>
+        )}
 
         <SectionLabel title="Data, Backup & Export" />
         <View style={{ backgroundColor: theme.card, borderRadius: 16, borderWidth: 1, borderColor: theme.border, overflow: 'hidden', marginBottom: 20 }}>

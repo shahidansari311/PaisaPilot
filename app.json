@@ -10,12 +10,12 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.shahid310.PaisaPilot",
-      "googleServiceInfo": "./GoogleService-Info.plist",
       "requireFullScreen": true,
       "infoPlist": {
         "NSCameraUsageDescription": "PaisaPilot uses the camera to scan receipts for OCR.",
         "NSPhotoLibraryUsageDescription": "PaisaPilot needs photo library access to pick receipt images.",
-        "NSUserNotificationsUsageDescription": "PaisaPilot sends daily reminders to log your expenses."
+        "NSUserNotificationsUsageDescription": "PaisaPilot sends daily reminders to log your expenses.",
+        "NSFaceIDUsageDescription": "PaisaPilot uses Face ID to unlock and protect your financial data."
       }
     },
     "android": {
@@ -108,6 +108,12 @@
       ],
       "@react-native-firebase/analytics",
       "expo-splash-screen",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "PaisaPilot uses Face ID to unlock and protect your financial data."
+        }
+      ],
       "./plugins/withUpiAutoDetect"
     ],
     "extra": {
