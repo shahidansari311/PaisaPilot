@@ -129,17 +129,32 @@ export interface RoommateEntry {
   createdAt: string;
 }
 
+// ─── Cloud User Profile (No-OTP) ───
+
+export interface CloudUserProfile {
+  id: string;
+  name: string;
+  phone: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
 // ─── Shared Room (Cloud-synced) ───
 
 export interface SharedRoomMeta {
   createdAt: string;
   createdBy: string;
+  createdByProfileId?: string | null;
   roomName: string;
 }
 
 export interface SharedRoomMember {
   name: string;
   joinedAt: string;
+  userProfileId?: string | null;
+  phone?: string | null;
+  addedByProfileId?: string | null;
+  leftAt?: string | null;
 }
 
 export interface SharedRoomEntry {
@@ -160,6 +175,7 @@ export interface LiveSplitGroup {
   name: string;
   created_at: string;
   created_by?: string;
+  created_by_profile_id?: string | null;
 }
 
 export interface LiveSplitMember {
@@ -167,6 +183,10 @@ export interface LiveSplitMember {
   group_id: string;
   name: string;
   joined_at: string;
+  user_profile_id?: string | null;
+  phone?: string | null;
+  added_by_profile_id?: string | null;
+  left_at?: string | null;
 }
 
 export interface LiveSplitExpense {

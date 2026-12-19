@@ -7,11 +7,13 @@ import { ArrowLeft, UserPlus, Receipt, Trash2, Edit2, Check, X, Users, ChevronDo
 import { supabase } from '../../config/supabaseConfig';
 import { LiveSplitGroup, LiveSplitMember, LiveSplitExpense } from '../../types/database';
 import { useLiveSplitStore } from '../../store/useLiveSplitStore';
+import { useProfileStore } from '../../store/useProfileStore';
 import * as Linking from 'expo-linking';
 import { isInternetReachable } from '../../utils/network';
 import { calculateGroupMemberBalances, calculateGroupSettlements } from '../../utils/splitCalculator';
 import { exportLiveGroupPDF } from '../../utils/export';
 import { PendingSettlement, SettleUpModal } from '../../components/SettleUpModal';
+import { AddCloudMemberModal, AddCloudMemberResult } from '../../components/AddCloudMemberModal';
 import { animateLayout } from '../../utils/animations';
 
 export default function LiveGroupDetails() {
@@ -21,6 +23,7 @@ export default function LiveGroupDetails() {
   const accentColor = theme.primary;
 
   const { getGroupById, removeGroup, getCachedGroup, setCachedGroup, loadCache, loadGroups, loaded: groupsLoaded } = useLiveSplitStore();
+  const { profile } = useProfileStore();
   const localInfo = getGroupById(roomCode);
 
   const [group, setGroup] = useState<LiveSplitGroup | null>(null);
@@ -44,6 +47,9 @@ export default function LiveGroupDetails() {
   const [expPayerId, setExpPayerId] = useState('');
   const [includedMembers, setIncludedMembers] = useState<string[]>([]);
   const [savingExpense, setSavingExpense] = useState(false);
+
+  const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const [linkingMember, setLinkingMember] = useState<LiveSplitMember | null>(null);
 
   const myMemberId = localInfo?.myMemberId || '';
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -205,6 +211,11 @@ export default function LiveGroupDetails() {
     setRefreshing(false);
   };
 
+  const activeParticipants = useMemo(
+    () => participants.filter((p) => !p.left_at),
+    [participants]
+  );
+
   const { sharesByExpenseId, memberBalances, settlements } = useMemo(() => {
     const sharesMap: Record<string, { participantId: string; owedAmount: number }[]> = {};
     for (const exp of expenses) {
@@ -213,7 +224,10 @@ export default function LiveGroupDetails() {
       const perHead = Number(exp.total_amount) / included.length;
       sharesMap[exp.id] = included.map((pid) => ({ participantId: pid, owedAmount: perHead }));
     }
-    const cleanParts = participants.map((p) => ({ id: p.id, name: p.name }));
+    const cleanParts = participants.map((p) => ({
+      id: p.id,
+      name: p.left_at ? `${p.name} (Left)` : p.name,
+    }));
     const cleanExps = expenses.map((e) => ({
       id: e.id,
       paidBy: e.paid_by_member_id,
@@ -302,14 +316,108 @@ export default function LiveGroupDetails() {
     ]);
   };
 
+  const handleSaveMember = async ({ name, phone, matchedProfile }: AddCloudMemberResult) => {
+    const online = await isInternetReachable();
+    if (!online) {
+      throw new Error('Connect to the internet to add or update members.');
+    }
+
+    if (phone) {
+      const duplicate = participants.find(
+        (p) => p.phone === phone && !p.left_at && p.id !== linkingMember?.id
+      );
+      if (duplicate) {
+        throw new Error(`${duplicate.name} is already in this group with this mobile number.`);
+      }
+    }
+
+    if (linkingMember) {
+      const { error } = await supabase
+        .from('live_split_members')
+        .update({
+          name,
+          phone,
+          user_profile_id: matchedProfile?.id || null,
+        })
+        .eq('id', linkingMember.id);
+      if (error) throw error;
+      setLinkingMember(null);
+      await fetchData();
+      return;
+    }
+
+    // Reactivate a member who previously left with the same phone number
+    if (phone) {
+      const prevLeft = participants.find((p) => p.phone === phone && p.left_at);
+      if (prevLeft) {
+        const { error } = await supabase
+          .from('live_split_members')
+          .update({
+            name,
+            left_at: null,
+            user_profile_id: matchedProfile?.id || prevLeft.user_profile_id || null,
+            added_by_profile_id: profile?.id || null,
+          })
+          .eq('id', prevLeft.id);
+        if (error) throw error;
+        await fetchData();
+        Alert.alert('Re-added!', `${name} has been added back to the group.`);
+        return;
+      }
+    }
+
+    const { error } = await supabase.from('live_split_members').insert({
+      group_id: roomCode,
+      name,
+      phone,
+      user_profile_id: matchedProfile?.id || null,
+      added_by_profile_id: profile?.id || null,
+    });
+    if (error) throw error;
+    await fetchData();
+
+    if (matchedProfile) {
+      Alert.alert(
+        'Added Automatically!',
+        `${matchedProfile.name} was found on PaisaPilot — this group will appear in their app automatically.`
+      );
+    } else if (phone) {
+      Alert.alert(
+        'Member Added',
+        `${name} was added with their mobile number. They will be linked automatically once they save this number in PaisaPilot.`
+      );
+    }
+  };
+
   const leaveGroup = () => {
-    Alert.alert('Leave Group', 'Are you sure you want to leave this group?', [
+    const myBal = memberBalances[myMemberId] || 0;
+    const warningText =
+      Math.abs(myBal) > 0.01
+        ? `You currently ${myBal > 0 ? `are owed ₹${myBal.toFixed(2)}` : `owe ₹${Math.abs(myBal).toFixed(2)}`} in this group. Leave anyway?`
+        : 'Are you sure you want to leave this group?';
+
+    Alert.alert('Leave Group', warningText, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Leave', style: 'destructive', onPress: async () => {
         const online = await isInternetReachable();
         if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to leave the group.'); return; }
         try {
-          await supabase.from('live_split_members').delete().eq('id', myMemberId);
+          const hasExpenseHistory = expenses.some(
+            (e) => e.paid_by_member_id === myMemberId || (e.split_between_ids || []).includes(myMemberId)
+          );
+          if (hasExpenseHistory) {
+            const { error } = await supabase
+              .from('live_split_members')
+              .update({ left_at: new Date().toISOString() })
+              .eq('id', myMemberId);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase
+              .from('live_split_members')
+              .delete()
+              .eq('id', myMemberId);
+            if (error) throw error;
+          }
           await removeGroup(roomCode);
           router.back();
         } catch (e) {
@@ -329,7 +437,7 @@ export default function LiveGroupDetails() {
     setExpAmount('');
     setExpDesc('');
     setExpPayerId(myMemberId);
-    setIncludedMembers(participants.map(p => p.id));
+    setIncludedMembers(activeParticipants.map(p => p.id));
     setShowExpenseModal(true);
   };
 
@@ -566,22 +674,55 @@ export default function LiveGroupDetails() {
           ) : null}
 
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'FjallaOne_400Regular' }}>Participants</Text>
+            <Text style={{ fontSize: 10, fontWeight: '600', color: theme.muted, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: 'FjallaOne_400Regular' }}>
+              Participants ({activeParticipants.length})
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setLinkingMember(null);
+                setShowAddMemberModal(true);
+              }}
+              activeOpacity={0.75}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: accentColor + '18', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: accentColor + '35' }}
+            >
+              <UserPlus size={14} color={accentColor} />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: accentColor, fontFamily: 'FjallaOne_400Regular' }}>Add</Text>
+            </TouchableOpacity>
           </View>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 28 }}>
-            {participants.length === 0 ? (
+            {activeParticipants.length === 0 ? (
               <Text style={{ color: theme.muted, fontStyle: 'italic', fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>No participants yet.</Text>
             ) : (
-              participants.map(p => {
+              activeParticipants.map(p => {
                 const bal = memberBalances[p.id] || 0;
                 const balColor = bal > 0.01 ? theme.success : bal < -0.01 ? theme.danger : theme.muted;
+                const isMe = p.id === myMemberId;
+                const statusBadge = p.user_profile_id ? 'SYNCED' : p.phone ? 'PENDING' : 'GUEST';
+                const statusColor = p.user_profile_id ? theme.success : p.phone ? theme.warning : theme.muted;
+                const canLinkPhone = !isMe && !p.phone;
                 return (
-                  <View key={p.id} style={{ backgroundColor: p.id === myMemberId ? accentColor + '18' : theme.surface, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: p.id === myMemberId ? accentColor + '40' : theme.border, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontWeight: '600', color: p.id === myMemberId ? accentColor : theme.ink, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>{p.name} {p.id === myMemberId && '(You)'}</Text>
+                  <TouchableOpacity
+                    key={p.id}
+                    disabled={!canLinkPhone}
+                    activeOpacity={canLinkPhone ? 0.7 : 1}
+                    onPress={() => {
+                      if (canLinkPhone) {
+                        setLinkingMember(p);
+                        setShowAddMemberModal(true);
+                      }
+                    }}
+                    style={{ backgroundColor: isMe ? accentColor + '18' : theme.surface, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: isMe ? accentColor + '40' : theme.border, flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                  >
+                    <Text style={{ fontWeight: '600', color: isMe ? accentColor : theme.ink, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>{p.name} {isMe && '(You)'}</Text>
+                    {!isMe && (
+                      <View style={{ backgroundColor: statusColor + '18', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6 }}>
+                        <Text style={{ fontSize: 8, fontWeight: '800', color: statusColor }}>{statusBadge}</Text>
+                      </View>
+                    )}
                     <Text style={{ fontSize: 11, fontWeight: '800', color: balColor }}>
                       {Math.abs(bal) < 0.01 ? '• Settled' : `${bal > 0 ? '+' : '-'}₹${Math.abs(bal).toFixed(0)}`}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 );
               })
             )}
@@ -675,13 +816,13 @@ export default function LiveGroupDetails() {
 
                 <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>Who paid?</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20 }} keyboardShouldPersistTaps="handled">
-                  {participants.map(p => {
+                  {activeParticipants.map(p => {
                     const sel = expPayerId === p.id;
                     return (
                       <TouchableOpacity key={p.id} onPress={() => setExpPayerId(p.id)} activeOpacity={0.8}
                         style={{ backgroundColor: sel ? accentColor : theme.card, borderWidth: 1, borderColor: sel ? accentColor : theme.border, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 18, marginRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         {sel && <Check size={14} color="#fff" />}
-                        <Text style={{ color: sel ? '#fff' : theme.ink, fontWeight: '600', fontFamily: 'FjallaOne_400Regular' }}>{p.name === localInfo.myName ? 'You' : p.name}</Text>
+                        <Text style={{ color: sel ? '#fff' : theme.ink, fontWeight: '600', fontFamily: 'FjallaOne_400Regular' }}>{p.id === myMemberId ? 'You' : p.name}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -689,7 +830,7 @@ export default function LiveGroupDetails() {
 
                 <Text style={{ color: theme.muted, fontWeight: '600', marginBottom: 8, fontSize: 13, fontFamily: 'FjallaOne_400Regular' }}>Split between (tap to exempt)</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
-                  {participants.map(p => {
+                  {activeParticipants.map(p => {
                     const included = includedMembers.includes(p.id);
                     return (
                       <TouchableOpacity key={p.id} onPress={() => {
@@ -697,7 +838,7 @@ export default function LiveGroupDetails() {
                           else setIncludedMembers(prev => [...prev, p.id]);
                         }} activeOpacity={0.8}
                         style={{ backgroundColor: included ? accentColor + '15' : theme.card, borderWidth: 1, borderColor: included ? accentColor : theme.border, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={{ color: included ? accentColor : theme.muted, fontWeight: '700', fontSize: 13, textDecorationLine: included ? 'none' : 'line-through', fontFamily: 'FjallaOne_400Regular' }}>{p.name === localInfo.myName ? 'You' : p.name}</Text>
+                        <Text style={{ color: included ? accentColor : theme.muted, fontWeight: '700', fontSize: 13, textDecorationLine: included ? 'none' : 'line-through', fontFamily: 'FjallaOne_400Regular' }}>{p.id === myMemberId ? 'You' : p.name}</Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -721,7 +862,7 @@ export default function LiveGroupDetails() {
 
       <SettleUpModal
         visible={settleModal.visible}
-        participants={participants.map(p => ({ id: p.id, name: p.id === myMemberId ? `${p.name} (You)` : p.name }))}
+        participants={participants.map(p => ({ id: p.id, name: p.id === myMemberId ? `${p.name} (You)` : p.left_at ? `${p.name} (Left)` : p.name }))}
         expenses={expenses.map(e => ({ id: e.id, paidBy: e.paid_by_member_id, totalAmount: Number(e.total_amount) }))}
         sharesByExpenseId={sharesByExpenseId}
         initialFromId={settleModal.fromId}
@@ -729,6 +870,19 @@ export default function LiveGroupDetails() {
         initialAmount={settleModal.amount}
         onClose={() => setSettleModal({ visible: false })}
         onConfirm={saveSettlement}
+      />
+
+      <AddCloudMemberModal
+        visible={showAddMemberModal}
+        title={linkingMember ? `Link Number for ${linkingMember.name}` : 'Add Group Member'}
+        submitLabel={linkingMember ? 'Save & Link' : 'Add Member'}
+        initialName={linkingMember?.name || ''}
+        initialPhone={linkingMember?.phone || ''}
+        onClose={() => {
+          setShowAddMemberModal(false);
+          setLinkingMember(null);
+        }}
+        onSubmit={handleSaveMember}
       />
     </View>
   );

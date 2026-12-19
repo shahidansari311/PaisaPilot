@@ -12,6 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { useSharedRoomStore } from '../store/useSharedRoomStore';
 import { useLiveSplitStore } from '../store/useLiveSplitStore';
+import { useProfileStore } from '../store/useProfileStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useOfflineQueueStore } from '../store/useOfflineQueueStore';
 import {
@@ -250,6 +251,7 @@ export default function Settings() {
               ]);
               useSharedRoomStore.getState().reset();
               useLiveSplitStore.getState().reset();
+              useProfileStore.getState().reset();
               useSettingsStore.getState().reset();
               await useOfflineQueueStore.getState().clear();
               setIncludeDebt(false);

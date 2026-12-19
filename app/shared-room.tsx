@@ -3,9 +3,10 @@ import { CustomAlert as Alert } from '../utils/alert';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useAppTheme } from '../store/useThemeStore';
 import { useSharedRoomStore } from '../store/useSharedRoomStore';
+import { useProfileStore } from '../store/useProfileStore';
 import { useOfflineQueueStore } from '../store/useOfflineQueueStore';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Plus, X, Check, Trash2, ArrowUpRight, ArrowDownLeft, CheckCircle, Circle, Copy, Users, Cloud, LogOut, Receipt, WifiOff, Wifi, RefreshCw, MessageCircle } from 'lucide-react-native';
+import { ArrowLeft, Plus, X, Check, Trash2, ArrowUpRight, ArrowDownLeft, CheckCircle, Circle, Copy, Users, Cloud, LogOut, Receipt, WifiOff, Wifi, RefreshCw, MessageCircle, UserPlus } from 'lucide-react-native';
 import { SharedRoomEntry, SharedRoomMember } from '../types/database';
 import { supabase } from '../config/supabaseConfig';
 import { Colors, Gradients } from '../constants/Colors';
@@ -13,12 +14,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Linking from 'expo-linking';
 import { isInternetReachable } from '../utils/network';
 import { calculateSharedRoomBalances } from '../utils/splitCalculator';
+import { AddCloudMemberModal, AddCloudMemberResult } from '../components/AddCloudMemberModal';
 
 export default function SharedRoom() {
   const { code } = useLocalSearchParams();
   const roomCode = (code as string) || '';
   const { theme } = useAppTheme();
   const { getRoomByCode, removeRoom, getCachedRoom, setCachedRoom, loadCache, loadRooms, loaded: roomsLoaded } = useSharedRoomStore();
+  const { profile } = useProfileStore();
   const { queue, loadQueue, enqueue, flushSharedRoom } = useOfflineQueueStore();
   const localRoom = getRoomByCode(roomCode);
   const pendingOfflineCount = queue.filter((m) => m.scope === 'shared_room' && m.roomCode === roomCode).length;
@@ -39,6 +42,9 @@ export default function SharedRoom() {
   const [formDesc, setFormDesc] = useState('');
   const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0]);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const [linkingMember, setLinkingMember] = useState<{ id: string; data: SharedRoomMember } | null>(null);
 
   const myMemberId = localRoom?.myMemberId || '';
   const myName = localRoom?.myName || 'Me';
@@ -94,7 +100,14 @@ export default function SharedRoom() {
 
       const memObj: Record<string, SharedRoomMember> = {};
       membersRes.data.forEach((m) => {
-        memObj[m.id] = { name: m.name, joinedAt: m.joined_at };
+        memObj[m.id] = {
+          name: m.name,
+          joinedAt: m.joined_at,
+          userProfileId: m.user_profile_id || null,
+          phone: m.phone || null,
+          addedByProfileId: m.added_by_profile_id || null,
+          leftAt: m.left_at || null,
+        };
       });
 
       const mappedEntries: SharedRoomEntry[] = entriesRes.data.map((e) => ({
@@ -248,9 +261,14 @@ export default function SharedRoom() {
     setRefreshing(false);
   };
 
+  const activeMemberEntries = useMemo(
+    () => Object.entries(members).filter(([, m]) => !m.leftAt),
+    [members]
+  );
+
   const netBalances = useMemo(
-    () => calculateSharedRoomBalances(entries, Object.keys(members)),
-    [entries, members]
+    () => calculateSharedRoomBalances(entries, activeMemberEntries.map(([id]) => id)),
+    [entries, activeMemberEntries]
   );
 
   const myBalance = netBalances[myMemberId] || 0;
@@ -465,17 +483,117 @@ export default function SharedRoom() {
     Alert.alert('Room Code', roomCode);
   };
 
+  const handleSaveMember = async ({ name, phone, matchedProfile }: AddCloudMemberResult) => {
+    const online = await isInternetReachable();
+    if (!online) {
+      throw new Error('Connect to the internet to add or update members.');
+    }
+
+    if (phone) {
+      const duplicate = Object.entries(members).find(
+        ([id, m]) => m.phone === phone && !m.leftAt && id !== linkingMember?.id
+      );
+      if (duplicate) {
+        throw new Error(`${duplicate[1].name} is already in this room with this mobile number.`);
+      }
+    }
+
+    if (linkingMember) {
+      const { error } = await supabase
+        .from('room_members')
+        .update({
+          name,
+          phone,
+          user_profile_id: matchedProfile?.id || null,
+        })
+        .eq('id', linkingMember.id);
+      if (error) throw error;
+      setLinkingMember(null);
+      await fetchRoomData();
+      return;
+    }
+
+    // Reactivate a member who previously left with the same phone number
+    if (phone) {
+      const prevLeftEntry = Object.entries(members).find(([, m]) => m.phone === phone && m.leftAt);
+      if (prevLeftEntry) {
+        const [prevId, prevMem] = prevLeftEntry;
+        const { error } = await supabase
+          .from('room_members')
+          .update({
+            name,
+            left_at: null,
+            user_profile_id: matchedProfile?.id || prevMem.userProfileId || null,
+            added_by_profile_id: profile?.id || null,
+          })
+          .eq('id', prevId);
+        if (error) throw error;
+        await fetchRoomData();
+        Alert.alert('Re-added!', `${name} has been added back to the room.`);
+        return;
+      }
+    }
+
+    const memberId = `member_${Date.now()}`;
+    const { error } = await supabase.from('room_members').insert({
+      id: memberId,
+      room_code: roomCode,
+      name,
+      phone,
+      user_profile_id: matchedProfile?.id || null,
+      added_by_profile_id: profile?.id || null,
+      joined_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+    await fetchRoomData();
+
+    if (matchedProfile) {
+      Alert.alert(
+        'Added Automatically!',
+        `${matchedProfile.name} was found on PaisaPilot — this room will appear in their app automatically.`
+      );
+    } else if (phone) {
+      Alert.alert(
+        'Member Added',
+        `${name} was added with their mobile number. They will be linked automatically once they save this number in PaisaPilot.`
+      );
+    }
+  };
+
   const leaveRoom = () => {
-    Alert.alert('Room Options', 'You can leave this room. If you are the last person, the room will be deleted permanently.', [
+    const warningText =
+      Math.abs(myBalance) > 0.01
+        ? `You currently ${myBalance > 0 ? `are owed ₹${Math.abs(myBalance).toLocaleString('en-IN')}` : `owe ₹${Math.abs(myBalance).toLocaleString('en-IN')}`} in this room. Leave anyway?`
+        : 'You can leave this room. If you are the last active member and there are no entries, the room will be deleted.';
+
+    Alert.alert('Leave Room', warningText, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Leave Room', style: 'destructive', onPress: async () => {
         const online = await isInternetReachable();
         if (!online) { Alert.alert('You\'re Offline', 'Connect to the internet to leave the room.'); return; }
         try {
-          await supabase.from('room_members').delete().eq('id', myMemberId);
+          const hasEntryHistory = entries.some((e) => e.paidByMemberId === myMemberId);
+          if (hasEntryHistory) {
+            const { error } = await supabase
+              .from('room_members')
+              .update({ left_at: new Date().toISOString() })
+              .eq('id', myMemberId);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase
+              .from('room_members')
+              .delete()
+              .eq('id', myMemberId);
+            if (error) throw error;
+          }
 
-          const { count } = await supabase.from('room_members').select('*', { count: 'exact', head: true }).eq('room_code', roomCode);
-          if (count === 0) {
+          const { count: activeCount } = await supabase
+            .from('room_members')
+            .select('*', { count: 'exact', head: true })
+            .eq('room_code', roomCode)
+            .is('left_at', null);
+
+          if (activeCount === 0 && entries.length === 0) {
             await supabase.from('shared_rooms').delete().eq('code', roomCode);
           }
 
@@ -488,7 +606,7 @@ export default function SharedRoom() {
     ]);
   };
 
-  const memberList = Object.entries(members);
+  const memberList = activeMemberEntries;
   const absBalance = Math.abs(myBalance);
 
   const formatSyncTime = (iso: string | null) => {
@@ -679,23 +797,53 @@ export default function SharedRoom() {
           <View style={{ backgroundColor: theme.card, borderRadius: 16, padding: 14, marginBottom: 20, borderWidth: 1, borderColor: theme.border }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <Users size={16} color={theme.primary} />
-              <Text style={{ fontSize: 14, fontWeight: '800', color: theme.ink , fontFamily: 'FjallaOne_400Regular'}}>Members ({memberList.length})</Text>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: theme.ink, fontFamily: 'FjallaOne_400Regular' }}>Members ({memberList.length})</Text>
               <View style={{ flex: 1 }} />
+              <TouchableOpacity
+                onPress={() => {
+                  setLinkingMember(null);
+                  setShowAddMemberModal(true);
+                }}
+                activeOpacity={0.75}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: theme.primary + '18', borderWidth: 1, borderColor: theme.primary + '35' }}
+              >
+                <UserPlus size={12} color={theme.primary} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary, fontFamily: 'FjallaOne_400Regular' }}>Add</Text>
+              </TouchableOpacity>
               <TouchableOpacity onPress={copyCode} activeOpacity={0.7} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: theme.primary + '12' }}>
                 <Copy size={12} color={theme.primary} />
-                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary , fontFamily: 'FjallaOne_400Regular'}}>{roomCode}</Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.primary, fontFamily: 'FjallaOne_400Regular' }}>{roomCode}</Text>
               </TouchableOpacity>
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {memberList.map(([id, m]) => {
                 const isMe = id === myMemberId;
+                const statusBadge = m.userProfileId ? 'SYNCED' : m.phone ? 'PENDING' : 'GUEST';
+                const statusColor = m.userProfileId ? theme.success : m.phone ? theme.warning : theme.muted;
+                const canLinkPhone = !isMe && !m.phone;
                 return (
-                  <View key={id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: isMe ? theme.primary + '15' : theme.surface, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: isMe ? theme.primary + '30' : theme.border }}>
+                  <TouchableOpacity
+                    key={id}
+                    disabled={!canLinkPhone}
+                    activeOpacity={canLinkPhone ? 0.7 : 1}
+                    onPress={() => {
+                      if (canLinkPhone) {
+                        setLinkingMember({ id, data: m });
+                        setShowAddMemberModal(true);
+                      }
+                    }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: isMe ? theme.primary + '15' : theme.surface, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20, borderWidth: 1, borderColor: isMe ? theme.primary + '30' : theme.border }}
+                  >
                     <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: isMe ? theme.primary : theme.success, alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ fontSize: 10, fontWeight: '900', color: '#fff' , fontFamily: 'FjallaOne_400Regular'}}>{(m.name || 'U').charAt(0).toUpperCase()}</Text>
+                      <Text style={{ fontSize: 10, fontWeight: '900', color: '#fff', fontFamily: 'FjallaOne_400Regular' }}>{(m.name || 'U').charAt(0).toUpperCase()}</Text>
                     </View>
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: isMe ? theme.primary : theme.ink , fontFamily: 'FjallaOne_400Regular'}}>{m.name || 'Unknown'}{isMe ? ' (You)' : ''}</Text>
-                  </View>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: isMe ? theme.primary : theme.ink, fontFamily: 'FjallaOne_400Regular' }}>{m.name || 'Unknown'}{isMe ? ' (You)' : ''}</Text>
+                    {!isMe && (
+                      <View style={{ backgroundColor: statusColor + '18', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6 }}>
+                        <Text style={{ fontSize: 8, fontWeight: '800', color: statusColor }}>{statusBadge}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
                 );
               })}
             </View>
@@ -841,6 +989,18 @@ export default function SharedRoom() {
         </View>
         </KeyboardAvoidingView>
       </Modal>
+      <AddCloudMemberModal
+        visible={showAddMemberModal}
+        title={linkingMember ? `Link Number for ${linkingMember.data.name}` : 'Add Room Member'}
+        submitLabel={linkingMember ? 'Save & Link' : 'Add Member'}
+        initialName={linkingMember?.data.name || ''}
+        initialPhone={linkingMember?.data.phone || ''}
+        onClose={() => {
+          setShowAddMemberModal(false);
+          setLinkingMember(null);
+        }}
+        onSubmit={handleSaveMember}
+      />
     </View>
   );
 }
